@@ -13,7 +13,7 @@ from qc import get_api_base
 from flows import s2_view, buy_tg, tg_code
 from flags import flag_for, strip_flags
 from notify import log_number_purchased, log_otp_received, alert_admins
-from utils import B, KB, esc, fmt_curr, fmt_short, edit, is_spamming, chunk
+from utils import B, KB, esc, fmt_curr, fmt_short, fmt_ts_ist, strip_html, edit, is_spamming, chunk
 
 router = Router()
 
@@ -543,7 +543,7 @@ async def s2_item_preview(cq: CallbackQuery):
 
     origin_str = it.get("origin") or "Autoreg"
     resale_str = f"\nResale Origin : {esc(it.get('resale_origin'))}" if it.get("resale_origin") else ""
-    uploaded_str = f"{time.strftime('%d %b %Y', time.gmtime(it['uploaded_ts']))} ({_time_ago(it['uploaded_ts'])})" if it.get("uploaded_ts") else "N/A"
+    uploaded_str = f"{fmt_ts_ist(it['uploaded_ts'])} ({_time_ago(it['uploaded_ts'])})" if it.get("uploaded_ts") else "N/A"
     last_seen_str = _time_ago(it.get("last_seen_ts"))
 
     text = (
@@ -624,9 +624,13 @@ async def _execute_lsz_buy(cq: CallbackQuery, candidates):
             "<i>1. Request login OTP in Telegram using this number.\n2. Tap <b>Get OTP</b> below to receive the code.</i>",
             KB(*btns),
         )
+    safe_err = strip_html(last_err) or "Temporarily unavailable. Please try again."
+    low_e = safe_err.lower()
+    if any(w in low_e for w in ("not enough money", "add credit", "deposit?amount", "insufficient", "low balance", "недостаточно")):
+        safe_err = "This account is temporarily unavailable right now. Please try again in a few minutes or contact support."
     await edit(
         cq,
-        f"❌ <b>Purchase Failed:</b>\n<i>{esc(last_err)}</i>\n<i>You were not charged.</i>",
+        f"❌ <b>Purchase Failed:</b>\n<i>{esc(safe_err)}</i>\n<i>You were not charged.</i>",
         KB([B("🔄 Try Again", "tg:s2:0", style="primary")], [B("🏠 Main Menu", "back_main", style="primary")]),
     )
 

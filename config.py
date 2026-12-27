@@ -6,7 +6,7 @@ load_dotenv()
 
 def _get_env(*names, default=""):
     for name in names:
-        v = os.getenv(name, "").strip().strip("\"\'")
+        v = os.getenv(name, "").strip().strip("\"'")
         if v:
             return v
     return default
@@ -47,6 +47,8 @@ QC_API_BASE = _get_env("QC_API_BASE", "QC_API_URL").rstrip("/")
 LSZ_API_URL = _get_env("LSZ_API_URL", "LZT_API_URL", default="https://prod-api.lzt.market").rstrip("/")
 LSZ_API_TOKEN = _get_env("LSZ_API_TOKEN", "LZT_API_TOKEN")
 LSZ_INR_RATE = float(_get_env("LSZ_INR_RATE", default="0") or 0)
+LSZ_LOW_BAL_ALERT = float(_get_env("LSZ_LOW_BAL_ALERT", default="1.0") or 1.0)
+PANEL_SYNC_INTERVAL = max(60, int(_get_env("PANEL_SYNC_INTERVAL", default="300") or 300))
 
 BOT_TITLE = _get_env("BOT_TITLE", default="TG_X_STOREZBOT")
 SUPPORT_LINK = _get_env("SUPPORT_LINK", default="https://t.me/RADHEBHAI_OP")
@@ -63,9 +65,12 @@ for _cid in (
 CHECK_CHANNELS = _parse_int_list(_get_env("CHECK_CHANNELS", default="-1005814376664,-1005814734952"))
 JOIN_URLS = _parse_str_list(_get_env("JOIN_URLS", default="https://t.me/RADHEBHAI_OP, https://t.me/RADHEBHAIP1"))
 
-# Payment defaults
+# Payment defaults & automated real-payment verification
 CWALLET_ID = _get_env("CWALLET_ID")
 UPI_ID = _get_env("UPI_ID", default="sihagchoudhary1@fam")
+PAYMENT_WEBHOOK_SECRET = _get_env("PAYMENT_WEBHOOK_SECRET", default="")
+IMAP_HOST = _get_env("IMAP_HOST", default="imap.gmail.com")
+IMAP_PORT = int(_get_env("IMAP_PORT", default="993") or 993)
 
 # Railway healthcheck port (set automatically by Railway Web Services)
 _default_port = "8080" if os.getenv("RAILWAY_ENVIRONMENT") else "0"

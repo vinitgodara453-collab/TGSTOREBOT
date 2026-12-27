@@ -5,7 +5,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, CallbackQuery, FSInputFile
 from config import BOT_TITLE, SUPPORT_LINK
 from db import users, orders, get_force_channels, is_admin, get_panels
-from utils import B, KB, esc, fmt_curr, edit, SEP, normalize_support
+from utils import B, KB, esc, fmt_curr, fmt_ist, edit, SEP, normalize_support
 
 router = Router()
 _LOGO_PATH = os.path.join(os.path.dirname(__file__), "assets", "logo.jpg")
@@ -227,7 +227,7 @@ async def history(cq: CallbackQuery):
         extra = f" · <code>{esc(o['number'])}</code>" if o.get("number") else ""
         lines.append(
             f"{icon.get(o.get('type'), '🧾')} <b>{esc(o.get('title', 'Order'))}</b>{extra}\n"
-            f"     {fmt_curr(o.get('price', 0))} · {d.strftime('%d %b %H:%M') if d else ''}"
+            f"     {fmt_curr(o.get('price', 0))} · {fmt_ist(d, short_fmt=True) if d else ''}"
         )
     kb_rows = []
     for o in rows:

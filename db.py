@@ -13,7 +13,7 @@ from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.errors import DuplicateKeyError
 
-from config import DATABASE_URL, DB_NAME, UPI_ID, QC_API_BASE, LSZ_API_URL, LSZ_API_TOKEN, LSZ_INR_RATE, SQLITE_PATH, LOG_CHANNELS, CHECK_CHANNELS, JOIN_URLS, ADMIN_IDS, API_ID, API_HASH
+from config import DATABASE_URL, DB_NAME, UPI_ID, QC_API_BASE, LSZ_API_URL, LSZ_API_TOKEN, LSZ_INR_RATE, SQLITE_PATH, LOG_CHANNELS, CHECK_CHANNELS, JOIN_URLS, ADMIN_IDS, API_ID, API_HASH, IMAP_HOST
 import notify
 
 
@@ -445,11 +445,13 @@ DEFAULTS = {
     "lsz_extra_inr": 30.0,
     "QC_API_BASE": QC_API_BASE,
     "auto_upi_active": True,
+    "auto_verify_enabled": True,
     "manual_upi_active": True,
     "AUTO_UPI_ID": UPI_ID,
     "UTR_API_URL": "https://subdict.qzz.io/check",
     "UTR_API_MAIL": "",
     "UTR_API_PASS": "",
+    "IMAP_HOST": IMAP_HOST,
     "MANUAL_UPI_ID": UPI_ID,
     "MANUAL_QR_FILE_ID": None,
     "log_channels": list(LOG_CHANNELS),
@@ -459,7 +461,7 @@ DEFAULTS = {
     "tg_api_id": API_ID,
     "tg_api_hash": API_HASH,
     "lsz_api_url": LSZ_API_URL,
-    "lsz_api_token": LSZ_API_TOKEN or "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzUxMiJ9.eyJzdWIiOjEwNzI3MzA5LCJpc3MiOiJsenQiLCJpYXQiOjE3OTczNTA2MTQsImp0aSI6IjEwNTY3MDciLCJzY29wZSI6ImJhc2ljIHJlYWQgcG9zdCBjb252ZXJzYXRlIHBheW1lbnQgaW52b2ljZSBjaGF0Ym94IG1hcmtldCIsImV4cCI6MTk1NTAzMDYxNH0.tns74-EQUS1sZrOdqEAauEwT8WhRLqLevjs6ZWCMpkQWs6zGf1gXP7O-2LHNlYzivUJJs5FVvOKpzmR9rimHeG0pwbhchAQnE2HUFu2GUDgh0zOlshPumqmlm3-O9zw9UQJEdl8GCCR4gaTkTtebNfF4D3bVKcb0bgCAmdRSJ2Q",
+    "lsz_api_token": LSZ_API_TOKEN or "",
     "lsz_inr_rate": LSZ_INR_RATE,
 }
 

@@ -15,7 +15,7 @@ from notify import get_bot
 from flows import admin_credit, admin_debit, with_profit
 from db import get_country_price, get_all_country_prices, set_country_price, reset_all_country_prices
 from qc import qc, get_api_base
-from utils import B, KB, esc, fmt_curr, edit, SEP
+from utils import B, KB, esc, fmt_curr, fmt_ist, edit, SEP
 
 router = Router()
 async def IS_ADMIN(event):
@@ -28,7 +28,8 @@ PAY_FIELDS = {
     "AUTO_UPI_ID": ("Auto UPI ID", "Send the UPI ID that receives Auto UPI payments (e.g. name@bank)."),
     "UTR_API_URL": ("UTR API URL", "Send the UTR verification API URL (https://…)."),
     "UTR_API_MAIL": ("UTR API Mail", "Send the e-mail used by the UTR verification API."),
-    "UTR_API_PASS": ("UTR App Password", "Send the app password for that e-mail."),
+    "UTR_API_PASS": ("UTR App Password", "Send the app password for that e-mail (enables UTR API + direct IMAP check)."),
+    "IMAP_HOST": ("IMAP Host", "Send mail server host for direct alert reading (default: imap.gmail.com)."),
     "MANUAL_UPI_ID": ("Manual UPI ID", "Send the UPI ID for manual payments (e.g. name@bank)."),
     "MANUAL_QR_FILE_ID": ("Manual QR", "Send the QR code as a PHOTO."),
 }
@@ -328,23 +329,30 @@ async def balances(cq: CallbackQuery):
 # ============================== payments ==============================
 async def render_pay(cq):
     s = await get_settings()
+    from config import PAYMENT_WEBHOOK_SECRET
     qr = "✅ set" if s["MANUAL_QR_FILE_ID"] else "❌ not set"
+    wh = "✅ configured" if PAYMENT_WEBHOOK_SECRET else "➖ env not set"
+    auto_v = bool(s.get("auto_verify_enabled", True))
     text = (
         f"💳 <b>Payments</b>\n{SEP}\n"
-        f"<b>Auto UPI:</b> {'🟢 ON' if s['auto_upi_active'] else '🔴 OFF'}\n"
+        f"<b>Auto UPI:</b> {'🟢 ON' if s['auto_upi_active'] else '🔴 OFF'} | <b>BG Auto-Verify:</b> {'🟢 ON' if auto_v else '🔴 OFF'}\n"
         f"• UPI ID: <code>{esc(s['AUTO_UPI_ID'] or '-')}</code>\n"
         f"• API URL: <code>{esc(s['UTR_API_URL'] or '-')}</code>\n"
         f"• Mail: <code>{esc(s['UTR_API_MAIL'] or '-')}</code>\n"
-        f"• App password: {'✅ set' if s['UTR_API_PASS'] else '❌ not set'}\n\n"
+        f"• App password: {'✅ set' if s['UTR_API_PASS'] else '❌ not set'}\n"
+        f"• IMAP Host: <code>{esc(s.get('IMAP_HOST') or 'imap.gmail.com')}</code>\n"
+        f"• Webhook Secret: {wh}\n\n"
         f"<b>Manual UPI:</b> {'🟢 ON' if s['manual_upi_active'] else '🔴 OFF'}\n"
         f"• UPI ID: <code>{esc(s['MANUAL_UPI_ID'] or '-')}</code>\n• QR: {qr}"
     )
     kb = KB(
         [B(f"Auto UPI: {'ON' if s['auto_upi_active'] else 'OFF'}", "adm:ptog:auto_upi_active"),
          B(f"Manual UPI: {'ON' if s['manual_upi_active'] else 'OFF'}", "adm:ptog:manual_upi_active")],
+        [B(f"BG Auto-Verify: {'ON' if auto_v else 'OFF'}", "adm:ptog:auto_verify_enabled", style="success" if auto_v else "danger")],
         [B("Auto UPI ID", "adm:fset:AUTO_UPI_ID"), B("UTR API URL", "adm:fset:UTR_API_URL")],
         [B("UTR Mail", "adm:fset:UTR_API_MAIL"), B("UTR App Pass", "adm:fset:UTR_API_PASS")],
-        [B("Manual UPI ID", "adm:fset:MANUAL_UPI_ID"), B("Manual QR", "adm:fset:MANUAL_QR_FILE_ID")],
+        [B("IMAP Host", "adm:fset:IMAP_HOST"), B("Manual UPI ID", "adm:fset:MANUAL_UPI_ID")],
+        [B("Manual QR", "adm:fset:MANUAL_QR_FILE_ID")],
         [B("⬅️ Back", "adm:home", style="primary")],
     )
     await edit(cq, text, kb)
@@ -360,7 +368,7 @@ async def pay(cq: CallbackQuery, state: FSMContext):
 @router.callback_query(F.data.startswith("adm:ptog:"), IS_ADMIN)
 async def pay_toggle(cq: CallbackQuery):
     k = cq.data.split(":")[2]
-    if k not in ("auto_upi_active", "manual_upi_active"):
+    if k not in ("auto_upi_active", "manual_upi_active", "auto_verify_enabled"):
         return await cq.answer()
     s = await get_settings()
     await set_setting(**{k: not s[k]})
@@ -1152,13 +1160,19 @@ async def render_lsz(target, check_bal=False):
     url, tok, rate = await get_lsz_config()
     pct = float((await get_settings())["profit"].get("s2", 0.0) or 0.0)
     extra = await get_lsz_extra_inr()
-    bal_line = "<i>Tap Check Balance below to fetch live wallet</i>"
+    bal_line = "<i>Tap Sync Now below to fetch live wallet &amp; FX</i>"
+    sync_ts = lzt.PANEL_STATUS.get("last_sync_at") or 0
+    sync_line = fmt_ist(sync_ts, short_fmt=True) if sync_ts else "Not synced yet"
     if tok and check_bal:
-        ok, bal, cur, err = await lzt.get_balance()
-        if ok:
-            bal_line = f"💰 <b>Live Wallet:</b> <b>{bal:g} {esc(cur)}</b>"
+        await lzt.sync_panel_state(force=True)
+        sync_ts = lzt.PANEL_STATUS.get("last_sync_at") or 0
+        sync_line = fmt_ist(sync_ts, short_fmt=True) if sync_ts else "Just now"
+        if lzt.PANEL_STATUS.get("ok"):
+            bal_line = f"💰 <b>Live Wallet:</b> <b>{lzt.PANEL_STATUS['balance']:g} {esc(lzt.PANEL_STATUS['currency'])}</b>"
         else:
-            bal_line = f"⚠️ <b>Balance Check:</b> <code>{esc(err)}</code>"
+            bal_line = f"⚠️ <b>Balance Check:</b> <code>{esc(lzt.PANEL_STATUS.get('last_err') or 'Error')}</code>"
+    elif tok and lzt.PANEL_STATUS.get("ok"):
+        bal_line = f"💰 <b>Cached Wallet:</b> <b>{lzt.PANEL_STATUS['balance']:g} {esc(lzt.PANEL_STATUS['currency'])}</b>"
     elif not tok:
         bal_line = "<i>Add your LSZ / LZT Market Bearer Token to activate Server 2.</i>"
     rate_txt = f"₹{rate:g} per unit (custom)" if rate > 0 else "Auto Live FX (USD/RUB → INR)"
@@ -1169,13 +1183,14 @@ async def render_lsz(target, check_bal=False):
         f"• <b>Profit % (Server 2):</b> <b>{pct:g}%</b>\n"
         f"• <b>Flat Markup (Default):</b> <b>+₹{extra:g}</b>\n"
         f"• <b>FX Rate:</b> <i>{esc(rate_txt)}</i>\n"
-        f"• {bal_line}"
+        f"• {bal_line}\n"
+        f"• <b>Last Synced:</b> <i>{esc(sync_line)}</i> (auto every 5m)"
     )
     rows = [
         [B("🔑 Set LSZ API Token", "adm:lsz_tok", style="success")],
         [B("🌍 Set Country Prices (₹)", "adm:cty:0", style="success"), B(f"➕ Markup (+₹{extra:g})", "adm:lsz_extra", style="primary")],
         [B("📈 Set Server 2 Profit %", "adm:pset:s2", style="primary"), B("💱 Set INR Rate", "adm:lsz_rate", style="primary")],
-        [B("🌐 Set LSZ API URL", "adm:lsz_url"), B("🔄 Check Balance", "adm:lsz_chk")],
+        [B("🌐 Set LSZ API URL", "adm:lsz_url"), B("🔄 Sync Now", "adm:lsz_chk", style="success")],
     ]
     if tok:
         rows.append([B("🗑 Remove LSZ Token", "adm:lsz_del", style="danger")])

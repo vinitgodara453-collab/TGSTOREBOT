@@ -1,4 +1,7 @@
+import html as _html
+import re
 import time
+from datetime import datetime, timedelta, timezone
 from html import escape
 from aiogram.types import (
     InlineKeyboardButton,
@@ -12,10 +15,43 @@ from aiogram.exceptions import TelegramBadRequest
 SEP = "–––––––––––––––––––––––•"
 NOPREV = LinkPreviewOptions(is_disabled=True)
 _HAS_STYLE = "style" in getattr(InlineKeyboardButton, "model_fields", {})
+_IST = timezone(timedelta(hours=5, minutes=30))
+_TAG_RE = re.compile(r"<\s*/?\s*[^>]+>")
+_WS_RE = re.compile(r"\s+")
 
 
 def esc(t):
     return escape(str(t if t is not None else ""))
+
+
+def strip_html(t):
+    """Strip HTML tags (including malformed tags like '</ b>') and normalize whitespace."""
+    s = str(t if t is not None else "")
+    s = _TAG_RE.sub(" ", s)
+    s = _html.unescape(s)
+    return _WS_RE.sub(" ", s).strip()
+
+
+def fmt_ist(dt, short_fmt=False):
+    """Format naive UTC or aware datetime in IST (UTC+05:30)."""
+    if not dt:
+        return "N/A"
+    try:
+        if isinstance(dt, (int, float)):
+            d = datetime.fromtimestamp(float(dt), tz=timezone.utc).astimezone(_IST)
+        elif isinstance(dt, datetime):
+            d = (dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt).astimezone(_IST)
+        else:
+            return str(dt)
+        return d.strftime("%d %b %I:%M %p IST") if short_fmt else d.strftime("%d %b %Y, %I:%M %p IST")
+    except Exception:
+        return str(dt)
+
+
+def fmt_ts_ist(ts):
+    if not ts:
+        return "N/A"
+    return fmt_ist(ts, short_fmt=False)
 
 
 def fmt_curr(v):

@@ -4,14 +4,30 @@ import ssl
 import time
 import aiohttp
 import certifi
+from config import LSZ_LOW_BAL_ALERT
 from db import get_lsz_config, profit_pct, get_country_price, get_all_country_prices, get_lsz_extra_inr
 from flags import flag_for, country_name_for
 from flows import with_profit
+from utils import strip_html
 import notify
 
 _session = None
 _fx_cache = {"t": 0.0, "usd_inr": 88.0, "rub_inr": 0.95, "eur_inr": 92.0}
 _balance_id_cache = {"t": 0.0, "id": 327311}
+PANEL_STATUS = {
+    "ok": False,
+    "balance": 0.0,
+    "currency": "",
+    "last_sync_at": 0.0,
+    "fx_updated_at": 0.0,
+    "last_err": "",
+}
+_LOW_BAL_WORDS = ("not enough money", "insufficient", "add credit", "low balance", "недостаточно", "balance", "deposit?amount")
+
+
+def _is_low_balance_msg(msg):
+    low = str(msg or "").lower()
+    return any(w in low for w in _LOW_BAL_WORDS)
 
 # Comprehensive catalog of Telegram countries with active stock on marketplace
 CATALOG_COUNTRIES = [
@@ -82,7 +98,7 @@ _country_min_cache = {}  # {cc: (inr_cost, ts)}
 def _known_base_cost(cc):
     cc_up = str(cc).upper().strip()
     cached = _country_min_cache.get(cc_up)
-    if cached and (time.time() - cached[1] < 21600):
+    if cached and (time.time() - cached[1] < 600):
         return cached[0]
     entry = CATALOG_DICT.get(cc_up)
     return entry[1] if entry else None
@@ -100,7 +116,7 @@ def _catalog_name(cc):
 
 async def get_all_country_codes(force=False):
     now = time.time()
-    if not force and _params_cache["codes"] and (now - _params_cache["t"] < 21600):
+    if not force and _params_cache["codes"] and (now - _params_cache["t"] < 1800):
         return _params_cache["codes"]
     merged = list(ALL_LZT_COUNTRIES)
     seen = set(merged)
@@ -155,9 +171,9 @@ async def is_configured():
     return bool(token)
 
 
-async def _fx_rates():
+async def _fx_rates(force=False):
     now = time.time()
-    if now - _fx_cache["t"] < 21600:
+    if not force and (now - _fx_cache["t"] < 1800):
         return _fx_cache
     try:
         s = await _sess()
@@ -174,6 +190,7 @@ async def _fx_rates():
                 if usd_eur > 0.1:
                     _fx_cache["eur_inr"] = usd_inr / usd_eur
                 _fx_cache["t"] = now
+                PANEL_STATUS["fx_updated_at"] = now
     except Exception:
         pass
     return _fx_cache
@@ -214,13 +231,15 @@ async def request(method, path, params=None, json=None, timeout=12, token=None, 
 
 def _err_msg(data, default="Server 2 request failed"):
     if not isinstance(data, dict):
-        return default
+        return strip_html(default)
     errs = data.get("errors")
     if isinstance(errs, list) and errs:
-        return "; ".join(str(x) for x in errs[:3])
+        raw = "; ".join(strip_html(x) for x in errs[:3] if strip_html(x))
+        return raw or default
     if isinstance(errs, dict) and errs:
-        return "; ".join(f"{k}: {v}" for k, v in list(errs.items())[:3])
-    return str(data.get("error") or data.get("message") or default)
+        raw = "; ".join(f"{k}: {strip_html(v)}" for k, v in list(errs.items())[:3])
+        return raw or default
+    return strip_html(data.get("error") or data.get("message") or default) or default
 
 
 async def get_balance(token=None, base_url=None):
@@ -241,6 +260,8 @@ async def get_balance(token=None, base_url=None):
             _balance_id_cache["id"] = int(b0["balance_id"])
             _balance_id_cache["t"] = time.time()
             
+    if token is None and base_url is None:
+        PANEL_STATUS.update({"ok": True, "balance": bal, "currency": cur, "last_sync_at": time.time(), "last_err": ""})
     return True, bal, cur, ""
 
 
@@ -480,15 +501,30 @@ async def buy_item(item_id, expected_lzt_price):
         json=payload,
         timeout=30,
     )
-    if st in (401, 403):
-        msg = _err_msg(d, "Server 2 auth error")
-        await notify.alert_admins(f"🚨 <b>Marketplace token error:</b> <code>{msg}</code>", key="lsz:auth")
-        return False, None, msg
     if st >= 400 or d.get("errors"):
         msg = _err_msg(d, "Purchase failed on Server 2")
-        if "balance" in msg.lower() or "money" in msg.lower() or "недостаточно" in msg.lower():
-            await notify.alert_admins(f"🚨 <b>Marketplace wallet low!</b> {msg}", key="lsz:funds")
-            return False, None, "⚠️ Server balance low. Please recharge your wallet."
+        # IMPORTANT: check low panel balance FIRST because LZT returns HTTP 403 with raw HTML "Add credit" link!
+        if _is_low_balance_msg(msg):
+            live_txt = ""
+            try:
+                bok, bbal, bcur, _ = await get_balance()
+                if bok:
+                    live_txt = f"\n• <b>Current Panel Balance:</b> <code>{bbal:g} {bcur}</code>"
+            except Exception:
+                pass
+            await notify.alert_admins(
+                f"🚨 <b>Low Server 2 Panel Balance!</b>\n"
+                f"• <b>Item ID:</b> <code>{int(item_id)}</code>\n"
+                f"• <b>Item Price:</b> <code>{float(expected_lzt_price):g}</code>"
+                f"{live_txt}\n"
+                f"<i>Please top up your Server 2 panel wallet so orders go through.</i>",
+                key="lsz:funds",
+                every=300,
+            )
+            return False, None, "This account is temporarily unavailable right now. Please try again in a few minutes or contact support."
+        if st in (401, 403):
+            await notify.alert_admins(f"🚨 <b>Marketplace auth error (HTTP {st}):</b> <code>{msg}</code>", key="lsz:auth", every=600)
+            return False, None, "This server is temporarily unavailable. Please try again shortly."
         return False, None, msg
 
     item = d.get("item") if isinstance(d.get("item"), dict) else {}
@@ -558,3 +594,34 @@ async def get_item(item_id):
             custom_price=custom_price, base_cost=base_cost, extra_inr=extra_inr, top_cur=top_cur
         )
     return None
+
+
+async def sync_panel_state(force=False):
+    """Periodically sync FX rates, country codes, live balance, and alert admins if panel balance is low."""
+    _url, tok, _rate = await get_lsz_config()
+    await _fx_rates(force=force)
+    if not tok:
+        PANEL_STATUS.update({"ok": False, "last_sync_at": time.time(), "last_err": "Token not configured"})
+        return PANEL_STATUS
+    ok, bal, cur, err = await get_balance()
+    now = time.time()
+    if ok:
+        PANEL_STATUS.update({"ok": True, "balance": bal, "currency": cur, "last_sync_at": now, "last_err": ""})
+        try:
+            await get_all_country_codes(force=force)
+        except Exception:
+            pass
+        thresh = float(LSZ_LOW_BAL_ALERT or 1.0)
+        if cur.upper() in ("RUB", "INR"):
+            thresh = max(thresh, 80.0)
+        if bal < thresh:
+            await notify.alert_admins(
+                f"⚠️ <b>Low Server 2 Panel Balance Alert</b>\n"
+                f"• <b>Live Balance:</b> <code>{bal:g} {cur}</code>\n"
+                f"<i>Top up your Server 2 panel wallet to keep auto-orders working smoothly.</i>",
+                key="lsz:low_sync",
+                every=1800,
+            )
+    else:
+        PANEL_STATUS.update({"ok": False, "last_sync_at": now, "last_err": strip_html(err)})
+    return PANEL_STATUS
