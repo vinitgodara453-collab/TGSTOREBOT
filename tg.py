@@ -608,10 +608,11 @@ async def _execute_lsz_buy(cq: CallbackQuery, candidates):
         bal = await get_balance(uid)
         twofa_line = f"\n🔐 <b>2-Step Password:</b> <code>{esc(pw)}</code>" if pw else "\n🔓 <b>2-Step Verification:</b> None (Direct Login)"
         btns = [
-            [B("📩 Get OTP", f"lsz:otp:{oid}", style="success"), B("📋 Copy Number", copy=res["phone"])],
+            [B("📩 Get OTP (Auto)", f"lsz:otp:{oid}", style="success"), B("📋 Copy Number", copy=res["phone"])],
+            [B("🔄 Refresh Login Info", f"lsz:sync:{oid}", style="primary")],
         ]
         if pw:
-            btns.append([B("🔑 Copy 2FA Pass", copy=pw)])
+            btns.insert(1, [B("🔑 Copy 2FA Pass", copy=pw)])
         btns.append([B("🏠 Main Menu", "back_main", style="primary")])
         return await edit(
             cq,
@@ -678,8 +679,15 @@ async def get_lsz_otp(cq: CallbackQuery):
     o = await orders.find_one({"_id": oid, "user_id": cq.from_user.id})
     if not o or not o.get("lsz_item_id"):
         return await cq.answer("❌ Order not found.", show_alert=True)
-    await cq.answer("🔎 Fetching login OTP...")
-    status, code, pw_new, info = await lzt.get_login_code(o["lsz_item_id"])
+    import asyncio
+    await cq.answer("🔎 Checking live OTP (auto-polling)...")
+    status, code, pw_new, info = "wait", "", "", ""
+    for _att in range(4):
+        status, code, pw_new, info = await lzt.get_login_code(o["lsz_item_id"])
+        if status == "ok" or status == "fail":
+            break
+        if _att < 3:
+            await asyncio.sleep(3)
     pw = pw_new or o.get("password") or ""
     twofa_txt = f"🔐 <b>2-Step Password:</b> <code>{esc(pw)}</code>" if pw else "🔓 <b>2-Step Verification:</b> None (Direct Login)"
     if status == "ok":
@@ -717,6 +725,44 @@ async def get_lsz_otp(cq: CallbackQuery):
             reply_markup=KB([B("🔄 Get OTP Again", f"lsz:otp:{oid_str}", style="success")]),
         )
     await cq.message.answer(f"⚠️ {esc(info)}", parse_mode="HTML")
+
+
+@router.callback_query(F.data.startswith("lsz:sync:"))
+async def sync_lsz_login(cq: CallbackQuery):
+    oid_str = cq.data.split(":", 2)[2]
+    try:
+        oid = ObjectId(oid_str)
+    except Exception:
+        return await cq.answer("❌ Order not found.", show_alert=True)
+    o = await orders.find_one({"_id": oid, "user_id": cq.from_user.id})
+    if not o or not o.get("lsz_item_id"):
+        return await cq.answer("❌ Order not found.", show_alert=True)
+    await cq.answer("🔄 Syncing credentials from panel...")
+    ok, phone, pw, raw = await lzt.fetch_purchased_credentials(o["lsz_item_id"])
+    if not ok:
+        return await cq.message.answer("⚠️ Could not sync fresh login info right now. Try again shortly.")
+    upd = {}
+    if phone:
+        upd["number"] = phone
+    if pw:
+        upd["password"] = pw
+    if raw:
+        upd["session"] = raw
+    if upd:
+        await orders.update_one({"_id": oid}, {"$set": upd})
+    cur_phone = phone or o.get("number") or ""
+    cur_pw = pw or o.get("password") or ""
+    twofa = f"🔐 <b>2-Step Password:</b> <code>{esc(cur_pw)}</code>" if cur_pw else "🔓 <b>2-Step Verification:</b> None (Direct Login)"
+    btns = [[B("📩 Get OTP (Auto)", f"lsz:otp:{oid_str}", style="success"), B("📋 Copy Number", copy=cur_phone)]]
+    if cur_pw:
+        btns.append([B("🔑 Copy 2FA Pass", copy=cur_pw)])
+    await cq.message.answer(
+        f"✅ <b>Fresh Login Info Synced</b>\n{LINE}\n"
+        f"📞 <b>Number:</b> <code>{esc(cur_phone)}</code>\n{twofa}\n\n"
+        f"<i>1. Enter the number in Telegram.\n2. Tap <b>Get OTP (Auto)</b> to receive your code.</i>",
+        parse_mode="HTML",
+        reply_markup=KB(*btns),
+    )
 
 
 # ==================== Local Telethon OTP Delivery (Server 1) ====================

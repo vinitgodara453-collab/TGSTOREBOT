@@ -1,5 +1,6 @@
 """Marketplace API client for Server 2 Telegram accounts."""
 import asyncio
+import re
 import ssl
 import time
 import aiohttp
@@ -417,7 +418,8 @@ async def country_listings(cc, page=1, cat="all"):
     base_cost = _catalog_base_cost(cc_upper)
 
     params = {"country[]": cc_upper, "order_by": "price_to_up", "page": int(page or 1)}
-    if cat == "nonspam":
+    if cat in ("all", "nonspam"):
+        # Default to clean/working accounts only (users can still pick 'Spam' explicitly)
         params["spam"] = "no"
     elif cat == "spam":
         params["spam"] = "yes"
@@ -447,13 +449,21 @@ async def country_listings(cc, page=1, cat="all"):
     out = []
     seen = set()
     for it in raw_items:
+        st_name = str(it.get("item_state") or "active").lower()
+        if st_name not in ("active", ""):
+            continue
+        if it.get("canBuyItem") is False:
+            continue
         norm = _normalize_item(
             it, pct, custom_rate, fx,
             custom_price=custom_price, base_cost=base_cost, extra_inr=extra_inr, top_cur=top_cur
         )
-        if norm and norm["item_id"] not in seen and norm["my_price"] > 0:
-            seen.add(norm["item_id"])
-            out.append(norm)
+        if not norm or norm["item_id"] in seen or norm["my_price"] <= 0:
+            continue
+        if cat in ("all", "nonspam") and norm["spam_block"]:
+            continue
+        seen.add(norm["item_id"])
+        out.append(norm)
     out.sort(key=lambda x: x["my_price"])
 
     if int(page or 1) == 1 and cat == "all" and out:
@@ -468,7 +478,10 @@ async def items_for_country(cc, page=1, cat="all"):
 
 
 def _extract_login_fields(item):
+    if not isinstance(item, dict):
+        return "", "", ""
     ld = item.get("loginData") if isinstance(item.get("loginData"), dict) else {}
+    raw = str(ld.get("raw") or item.get("login") or "").strip()
     phone = (
         item.get("telegram_phone")
         or ld.get("phone")
@@ -479,13 +492,26 @@ def _extract_login_fields(item):
     pw = (
         ld.get("password")
         or item.get("telegram_password_text")
+        or item.get("telegram_password_value")
         or item.get("password")
         or ""
     )
-    raw = str(ld.get("raw") or "")
-    phone = str(phone).strip()
+    if isinstance(pw, (int, float, bool)):
+        pw = ""
+    # Fallback: parse phone/password from raw "phone:password" string if present
+    if (not phone or not re.search(r"\d{6,}", str(phone))) and raw:
+        m = re.search(r"(\+?\d{7,15})", raw)
+        if m:
+            phone = m.group(1)
+        if not pw and ":" in raw:
+            parts = raw.split(":", 1)
+            if parts[1].strip():
+                pw = parts[1].strip()
+    phone = re.sub(r"[^\d+]", "", str(phone or "").strip())
     if phone and not phone.startswith("+") and phone.isdigit():
         phone = "+" + phone
+    if len(re.sub(r"\D", "", phone)) < 6:
+        phone = ""
     return phone, str(pw or "").strip(), raw
 
 
@@ -529,9 +555,14 @@ async def buy_item(item_id, expected_lzt_price):
 
     item = d.get("item") if isinstance(d.get("item"), dict) else {}
     phone, pw, raw = _extract_login_fields(item)
-    if not phone:
+    # Retry up to 3 times to pull real phone + 2FA login details directly from panel
+    for attempt in range(3):
+        if phone and (pw or not item.get("telegram_password")):
+            break
+        if attempt > 0:
+            await asyncio.sleep(1.5)
         _, det = await request("GET", f"/{int(item_id)}", timeout=15)
-        it2 = det.get("item") if isinstance(det.get("item"), dict) else {}
+        it2 = det.get("item") if isinstance(det.get("item"), dict) else (det if isinstance(det, dict) else {})
         if it2:
             p2, pw2, raw2 = _extract_login_fields(it2)
             phone = phone or p2
@@ -540,41 +571,103 @@ async def buy_item(item_id, expected_lzt_price):
             if not item:
                 item = it2
 
+    if not phone:
+        await notify.alert_admins(
+            f"⚠️ <b>Bought Item Missing Phone</b>\n• <b>Item ID:</b> <code>{int(item_id)}</code>\n"
+            f"<i>Auto-refunded user so they were not charged for a broken listing.</i>",
+            key=f"lsz:nophone:{item_id}",
+            every=600,
+        )
+        return False, None, "Account login details were not delivered by the panel. You were refunded automatically."
+
     return True, {
         "item_id": int(item_id),
-        "phone": phone or f"ID-{item_id}",
+        "phone": phone,
         "password": pw,
         "raw": raw,
         "country": country_name_for(_extract_country_code(item)) if item else "Telegram",
     }, ""
 
 
-async def get_login_code(item_id):
-    st, d = await request("GET", f"/{int(item_id)}/telegram-login-code", timeout=20)
-    if st == 404:
-        return "wait", "", "", "⏳ No login code found yet."
-    if st in (401, 403):
-        return "fail", "", "", _err_msg(d, "Auth error")
-    if d.get("errors"):
-        msg = _err_msg(d)
-        if "not found" in msg.lower() or "не найден" in msg.lower() or "no code" in msg.lower():
-            return "wait", "", "", "⏳ No login code received yet."
-        return "fail", "", "", msg
-
+def _extract_otp_from_payload(d):
+    if not isinstance(d, dict):
+        return "", ""
+    pw = str(d.get("password") or d.get("telegram_password") or "").strip()
     code = ""
     codes = d.get("codes")
     if isinstance(codes, list) and codes:
-        first = codes[0]
-        code = str(first.get("code") if isinstance(first, dict) else first).strip()
+        # Prefer the newest entry (sort by date/timestamp if available, else check last/first)
+        entries = [c for c in codes if c]
+        def _ts(x):
+            if isinstance(x, dict):
+                for k in ("date", "timestamp", "created_at", "time"):
+                    if x.get(k):
+                        try: return float(x[k])
+                        except Exception: pass
+            return 0.0
+        if any(_ts(x) > 0 for x in entries):
+            entries.sort(key=_ts, reverse=True)
+        for entry in entries:
+            if isinstance(entry, dict):
+                cand = str(entry.get("code") or entry.get("login_code") or "").strip()
+                if not cand:
+                    txt = str(entry.get("message") or entry.get("text") or "")
+                    m = re.search(r"\b(\d{5,6})\b", txt)
+                    if m: cand = m.group(1)
+            else:
+                cand = str(entry).strip()
+            if cand and re.fullmatch(r"\d{4,8}", cand):
+                code = cand
+                break
     if not code:
-        code = str(d.get("code") or d.get("login_code") or "").strip()
+        for k in ("code", "login_code", "otp"):
+            val = str(d.get(k) or "").strip()
+            if val and re.fullmatch(r"\d{4,8}", val):
+                code = val
+                break
     if not code and isinstance(d.get("data"), dict):
-        code = str(d["data"].get("code") or "").strip()
+        for k in ("code", "login_code", "otp"):
+            val = str(d["data"].get(k) or "").strip()
+            if val and re.fullmatch(r"\d{4,8}", val):
+                code = val
+                break
+    if not code:
+        blob = " ".join(str(d.get(k) or "") for k in ("message", "text", "description"))
+        m = re.search(r"(?:code|otp|login)[:\s]+(\d{4,8})|\b(\d{5})\b", blob, re.IGNORECASE)
+        if m:
+            code = m.group(1) or m.group(2) or ""
+    return code, pw
 
-    pw = str(d.get("password") or "").strip()
+
+async def get_login_code(item_id):
+    st, d = await request("GET", f"/{int(item_id)}/telegram-login-code", timeout=20)
+    if st in (404, 202):
+        return "wait", "", "", "⏳ No login code found yet. Request OTP in Telegram app first."
+    if st in (401, 403):
+        msg = _err_msg(d, "Auth error")
+        if "not found" in msg.lower() or "no code" in msg.lower() or "не найден" in msg.lower():
+            return "wait", "", "", "⏳ No login code received yet."
+        return "fail", "", "", msg
+    if d.get("errors"):
+        msg = _err_msg(d)
+        if any(w in msg.lower() for w in ("not found", "не найден", "no code", "wait", "later", "retry", "try again")):
+            return "wait", "", "", "⏳ No login code received yet."
+        return "fail", "", "", msg
+
+    code, pw = _extract_otp_from_payload(d)
     if not code:
         return "wait", "", pw, "⏳ Waiting for OTP code on Telegram..."
     return "ok", code, pw, ""
+
+
+async def fetch_purchased_credentials(item_id):
+    """Pull fresh phone + 2FA password + raw session directly from panel for an owned order."""
+    st, d = await request("GET", f"/{int(item_id)}", timeout=15)
+    if st != 200 or not isinstance(d, dict):
+        return False, "", "", ""
+    it = d.get("item") if isinstance(d.get("item"), dict) else d
+    phone, pw, raw = _extract_login_fields(it)
+    return bool(phone or pw or raw), phone, pw, raw
 
 async def get_item(item_id):
     _, _, custom_rate = await get_lsz_config()

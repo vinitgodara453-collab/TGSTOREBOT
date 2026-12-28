@@ -72,6 +72,10 @@ PAYMENT_WEBHOOK_SECRET = _get_env("PAYMENT_WEBHOOK_SECRET", default="")
 IMAP_HOST = _get_env("IMAP_HOST", default="imap.gmail.com")
 IMAP_PORT = int(_get_env("IMAP_PORT", default="993") or 993)
 
+# Telegram Mini App (WebApp) URL — auto-detects Railway public domain if unset
+_rpd = _get_env("RAILWAY_PUBLIC_DOMAIN", default="").replace("https://", "").replace("http://", "").strip("/")
+WEBAPP_URL = _get_env("WEBAPP_URL", default=(f"https://{_rpd}" if _rpd else "")).rstrip("/")
+
 # Railway healthcheck port (set automatically by Railway Web Services)
 _default_port = "8080" if os.getenv("RAILWAY_ENVIRONMENT") else "0"
 PORT = int(_get_env("PORT", default=_default_port) or 0)

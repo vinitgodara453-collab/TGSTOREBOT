@@ -2,8 +2,8 @@ import os
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message, CallbackQuery, FSInputFile
-from config import BOT_TITLE, SUPPORT_LINK
+from aiogram.types import Message, CallbackQuery, FSInputFile, InlineKeyboardButton, WebAppInfo
+from config import BOT_TITLE, SUPPORT_LINK, WEBAPP_URL
 from db import users, orders, get_force_channels, is_admin, get_panels
 from utils import B, KB, esc, fmt_curr, fmt_ist, edit, SEP, normalize_support
 
@@ -99,13 +99,16 @@ async def home_view(uid, full_name, username=None):
         + f"{SEP}"
     )
 
-    rows = [
+    rows = []
+    if WEBAPP_URL and WEBAPP_URL.startswith("https://"):
+        rows.append([InlineKeyboardButton(text="🚀 Open Mini App Store", web_app=WebAppInfo(url=f"{WEBAPP_URL}/webapp"))])
+    rows.extend([
         [B("🛒 Buy Telegram Account", "buy", style="success")],
         [
             B("💳 Deposit Money (UPI)", "recharge", style="success"),
             B("⚡ All Apps & SMM", "more_services", style="primary"),
         ],
-    ]
+    ])
     row3 = [B("👤 Profile", "stats", style="primary")]
     if sup:
         row3.append(B("👨‍💻 Support", url=sup, style="primary"))

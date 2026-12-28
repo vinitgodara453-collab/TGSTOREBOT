@@ -14,9 +14,9 @@ from aiogram import Bot, Dispatcher, BaseMiddleware
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, MenuButtonWebApp, WebAppInfo
 
-from config import BOT_TOKEN, BOT_TITLE, ADMIN_IDS, PORT, PAYMENT_WEBHOOK_SECRET, PANEL_SYNC_INTERVAL
+from config import BOT_TOKEN, BOT_TITLE, ADMIN_IDS, PORT, PAYMENT_WEBHOOK_SECRET, PANEL_SYNC_INTERVAL, WEBAPP_URL
 from db import users, init_indexes, get_settings, get_force_channels, is_admin, utcnow
 import notify
 import payments
@@ -28,6 +28,7 @@ import tg
 import otp
 import smm
 import home
+import webapp
 from utils import esc, fmt_curr, fmt_ist
 
 logging.basicConfig(level=logging.INFO)
@@ -189,6 +190,7 @@ async def start_health_server(bot):
     app.router.add_get("/", health)
     app.router.add_get("/health", health)
     app.router.add_post("/webhook/payment", payment_webhook)
+    webapp.register_routes(app)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)
@@ -227,6 +229,17 @@ async def main():
         await bot.delete_webhook(drop_pending_updates=False)
         me = await bot.get_me()
         notify.set_bot_username(me.username)
+        if WEBAPP_URL and WEBAPP_URL.startswith("https://"):
+            try:
+                await bot.set_chat_menu_button(
+                    menu_button=MenuButtonWebApp(
+                        text="Open Store",
+                        web_app=WebAppInfo(url=f"{WEBAPP_URL}/webapp"),
+                    )
+                )
+                print(f"[bot] Mini App ready at {WEBAPP_URL}/webapp")
+            except Exception as e:
+                print(f"[bot] set_chat_menu_button skipped: {e}")
         if me.first_name != BOT_TITLE:
             try:
                 await bot.set_my_name(name=BOT_TITLE)

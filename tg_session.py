@@ -1,7 +1,7 @@
 """Real Telegram account login (admin stock) and live OTP retrieval via Telethon StringSession."""
 import re
 import time
-from datetime import timedelta
+from datetime import timedelta, timezone
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 from telethon.errors import (
@@ -149,14 +149,18 @@ async def fetch_latest_otp(session_str, api_id, api_hash, after_dt=None):
         if not await client.is_user_authorized():
             return "dead", None, "❌ This account session is no longer logged in."
         msgs = await client.get_messages(777000, limit=8)
-        cutoff = (after_dt - timedelta(seconds=15)) if after_dt else None
+        if after_dt:
+            base_dt = after_dt.astimezone(timezone.utc).replace(tzinfo=None) if after_dt.tzinfo else after_dt
+            cutoff = base_dt - timedelta(seconds=60)
+        else:
+            cutoff = None
         for m in msgs or []:
             txt = getattr(m, "message", None) or getattr(m, "raw_text", None) or ""
             if not txt:
                 continue
             mdate = getattr(m, "date", None)
             if cutoff and mdate:
-                mdate_naive = mdate.replace(tzinfo=None) if mdate.tzinfo else mdate
+                mdate_naive = mdate.astimezone(timezone.utc).replace(tzinfo=None) if mdate.tzinfo else mdate
                 if mdate_naive < cutoff:
                     continue
             code = extract_otp_code(txt)
