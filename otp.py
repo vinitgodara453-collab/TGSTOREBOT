@@ -60,7 +60,7 @@ def back_for(name):
 
 
 def busy_kb(retry_cb, back_cb):
-    return KB([B("🔄 Try again", retry_cb)], [B("⬅️ Back", back_cb)])
+    return KB([B("↺ Try Again", retry_cb, style="success")], [B("⊗ Back", back_cb, style="danger")])
 
 
 async def gate(cq, sid=None):
@@ -80,7 +80,7 @@ async def gate(cq, sid=None):
 async def render_root(target):
     cat = await s3_catalog()
     if not cat:
-        return await edit(target, BUSY_TXT, KB([B("🔄 Try again", "s3_user_root")], [B("⬅️ Back", "back_main")]))
+        return await edit(target, BUSY_TXT, KB([B("↺ Try Again", "s3_user_root", style="success")], [B("⊗ Main Menu", "back_main", style="danger")]))
     pinned, seen = [], set()
     for label, wanted in (("📱 Telegram", "Telegram"), ("💬 WhatsApp", "WhatsApp")):
         sid = find_service(cat, wanted)
@@ -103,10 +103,10 @@ async def render_root(target):
         "🚀 OTP delivered straight into this chat.</blockquote>\n"
         "⭐ <b>Popular Services:</b>"
     )
-    rows = chunk([B(label, f"s3s:{sid}:0") for label, sid in pinned], 2)
-    rows.append([B(f"🔎 Search All {len(cat):,} Services", "s3q")])
-    rows.append([B("📂 Browse All Services", "s3pg:0"), B("ℹ️ Help", "s3help")])
-    rows.append([B("⬅️ Back", "back_main")])
+    rows = chunk([B(label, f"s3s:{sid}:0", style="primary") for label, sid in pinned], 2)
+    rows.append([B(f"✦ Search {len(cat):,} Services", "s3q", style="success")])
+    rows.append([B("◇ Browse All", "s3pg:0", style="primary"), B("ⓘ Help", "s3help", style="primary")])
+    rows.append([B("⊗ Main Menu", "back_main", style="danger")])
     await edit(target, text, KB(*rows))
 
 
@@ -137,7 +137,7 @@ async def help_cb(cq: CallbackQuery):
         "<blockquote>• Numbers are allocated for <b>5 minutes</b>.\n"
         "• If no SMS arrives within 5 minutes, the order is automatically cancelled and your wallet is <b>100% refunded</b>.\n"
         "• You can also cancel manually after <b>3 minutes</b> if needed.</blockquote>",
-        KB([B("⬅️ Back", "s3_user_root")]),
+        KB([B("⊗ Back", "s3_user_root", style="danger")]),
     )
 
 
@@ -150,7 +150,7 @@ async def noop(cq: CallbackQuery):
 async def render_browse(target, page):
     cat = await s3_catalog()
     if not cat:
-        return await edit(target, BUSY_TXT, KB([B("⬅️ Back", "s3_user_root")]))
+        return await edit(target, BUSY_TXT, KB([B("⊗ Back", "s3_user_root", style="danger")]))
     items = sorted(cat.items(), key=lambda kv: kv[1]["name"].lower())
     pages = max(1, (len(items) + PER_SERVICES - 1) // PER_SERVICES)
     page = max(0, min(page, pages - 1))
@@ -167,7 +167,7 @@ async def render_browse(target, page):
     if page < pages - 1:
         nav.append(B("Next ▶️", f"s3pg:{page + 1}"))
     rows.append(nav)
-    rows.append([B("🔎 Search", "s3q"), B("⬅️ Back", "s3_user_root")])
+    rows.append([B("✦ Search", "s3q", style="primary"), B("⊗ Back", "s3_user_root", style="danger")])
     await edit(target, text, KB(*rows))
 
 
@@ -187,7 +187,7 @@ async def search_prompt(cq: CallbackQuery, state: FSMContext):
         cq,
         "🔎 <b>Search Any Service</b>\n\nSend the name of the app you want to activate.\n"
         "<i>Example: whatsapp, telegram, instagram, openai…</i>",
-        KB([B("✖️ Cancel Search", "s3_user_root")]),
+        KB([B("⊗ Cancel", "s3_user_root", style="danger")]),
     )
 
 
@@ -202,10 +202,10 @@ async def search_text(msg: Message, state: FSMContext):
         return await msg.answer(
             "❌ <b>No service found.</b> Try another name.",
             parse_mode="HTML",
-            reply_markup=KB([B("🔎 Search Again", "s3q")], [B("⬅️ Back", "s3_user_root")]),
+            reply_markup=KB([B("✦ Search Again", "s3q", style="primary")], [B("⊗ Back", "s3_user_root", style="danger")]),
         )
     rows = chunk([B(e["name"][:28], f"s3s:{sid}:0") for sid, e in hits], 2)
-    rows.append([B("🔎 Search Again", "s3q"), B("⬅️ Back", "s3_user_root")])
+    rows.append([B("✦ Search Again", "s3q", style="primary"), B("⊗ Back", "s3_user_root", style="danger")])
     await msg.answer(
         f"🔎 <b>Results for '{esc(msg.text.strip()[:40])}'</b>\n<i>Tap a service:</i>",
         parse_mode="HTML",
@@ -595,7 +595,7 @@ async def open_whatsapp(cq: CallbackQuery, state: FSMContext):
         cat = await s3_catalog()
         sid = find_service(cat or {}, "WhatsApp")
         if not sid:
-            return await edit(cq, "❌ WhatsApp is not available right now. Please try again later.", KB([B("⬅️ Back", "back_main")]))
+            return await edit(cq, "❌ WhatsApp is not available right now. Please try again later.", KB([B("⊗ Main Menu", "back_main", style="danger")]))
         await edit(cq, "⏳ <i>Opening WhatsApp API…</i>")
         return await render_countries(cq, sid, 0, full=True)
 

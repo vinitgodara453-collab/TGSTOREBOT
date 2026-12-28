@@ -74,10 +74,10 @@ async def render_main(target, uid):
         "• Auto-refund to wallet if an order is cancelled</blockquote>\n"
         f"💳 <b>Wallet:</b> {fmt_curr(await get_balance(uid))}\n\n👇 <b>Select a platform or search:</b>"
     )
-    rows = chunk([B(f"{e} {n}", f"sm_app:{k}:0") for k, n, e in apps], 2)
-    rows.append([B("Search App", "sm_sapp"), B("Search Services", "sm_ssrv")])
-    rows.append([B("My Orders", "sm_hist:0")])
-    rows.append([B("⬅️ Back", "back_main")])
+    rows = chunk([B(f"{e} {n}", f"sm_app:{k}:0", style="primary") for k, n, e in apps], 2)
+    rows.append([B("✦ Search App", "sm_sapp", style="primary"), B("✦ Search Service", "sm_ssrv", style="primary")])
+    rows.append([B("◇ My Orders", "sm_hist:0", style="primary")])
+    rows.append([B("⊗ Main Menu", "back_main", style="danger")])
     await edit(target, text, KB(*rows))
 
 
@@ -91,7 +91,7 @@ async def smm_main(cq: CallbackQuery, state: FSMContext):
         return await edit(
             cq,
             "⚠️ <b>Service catalog is unavailable right now.</b>\n<i>Please try again shortly.</i>",
-            KB([B("⬅️ Back", "back_main")]),
+            KB([B("⊗ Main Menu", "back_main", style="danger")]),
         )
     await render_main(cq, cq.from_user.id)
 
@@ -122,7 +122,7 @@ async def app_view(cq: CallbackQuery, state: FSMContext):
     if pr:
         rows.append(pr)
     rows.append([B(f"🔎 Search in {meta[0]}", f"sm_sin:{slug}")])
-    rows.append([B("⬅️ Back to Apps", "feature_smm_external")])
+    rows.append([B("⊗ Back to Apps", "feature_smm_external", style="danger")])
     await edit(cq, f"<b>{meta[1]} {esc(meta[0])}</b>\n{SEP}\n<i>Select a category:</i>", KB(*rows))
     await cq.answer()
 
@@ -182,10 +182,10 @@ async def search_app_results(msg: Message, state: FSMContext):
         return await msg.answer(
             "❌ <b>No app found.</b> Try another name.",
             parse_mode="HTML",
-            reply_markup=KB([B("🔍 Try Again", "sm_sapp")], [B("⬅️ Back to Apps", "feature_smm_external")]),
+            reply_markup=KB([B("🔍 Try Again", "sm_sapp")], [B("⊗ Back to Apps", "feature_smm_external", style="danger")]),
         )
-    rows = [[B(f"{e} {n}", f"sm_app:{k}:0")] for k, n, e in matches]
-    rows.append([B("⬅️ Back to Apps", "feature_smm_external")])
+    rows = [[B(f"{e} {n}", f"sm_app:{k}:0", style="primary")] for k, n, e in matches]
+    rows.append([B("⊗ Back to Apps", "feature_smm_external", style="danger")])
     await msg.answer(f"🔍 <b>Apps matching '{esc(q)}':</b>", parse_mode="HTML", reply_markup=KB(*rows))
 
 
@@ -222,7 +222,7 @@ async def render_search(data, page):
     if not res:
         return (
             f"❌ <b>No services found for '{esc(q)}'.</b>\n<i>Try a shorter keyword.</i>",
-            KB([B("🔎 New Search", "sm_ssrv")], [B("⬅️ Back to Apps", "feature_smm_external")]),
+            KB([B("🔎 New Search", "sm_ssrv")], [B("⊗ Back to Apps", "feature_smm_external", style="danger")]),
             0,
         )
     pages = max(1, -(-len(res) // PAGE_SERVICES))
@@ -235,7 +235,7 @@ async def render_search(data, page):
     if pr:
         rows.append(pr)
     rows.append([B("🔎 New Search", "sm_ssrv")])
-    rows.append([B("⬅️ Back to Apps", "feature_smm_external")])
+    rows.append([B("⊗ Back to Apps", "feature_smm_external", style="danger")])
     return (f"🔎 <b>Results for '{esc(q)}'</b>\n{SEP}\n<i>{len(res)} services found · tap one to order</i>", KB(*rows), page)
 
 
@@ -286,7 +286,7 @@ async def service_details(cq: CallbackQuery, state: FSMContext):
         f"<b>♻️ Refill:</b> {'Yes' if srv.get('refill') else 'No'}</blockquote>\n\n"
         "❓ <b>Do you want to order this service?</b>"
     )
-    await edit(cq, text, KB([B("🛒 Order Now", f"sm_order:{sid}"), B("Back", back)]))
+    await edit(cq, text, KB([B("✦ Order Now", f"sm_order:{sid}", style="success"), B("⊗ Back", back, style="danger")]))
     await cq.answer()
 
 
@@ -525,7 +525,7 @@ def order_view(o):
     rows = [[B("🔄 Refresh", f"sm_ord:{o['order_id']}")]]
     if o.get("can_refill") and st in ("completed", "partial"):
         rows.append([B("♻️ Request Refill", f"sm_refill:{o['order_id']}")])
-    rows.append([B("My Orders", "sm_hist:0")])
+    rows.append([B("◇ My Orders", "sm_hist:0", style="primary")])
     return text, KB(*rows)
 
 

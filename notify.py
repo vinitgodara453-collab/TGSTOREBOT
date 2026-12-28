@@ -20,6 +20,10 @@ def set_bot_username(username):
     _bot_username = str(username or "").lstrip("@").strip()
 
 
+def get_bot_username():
+    return _bot_username
+
+
 def get_bot():
     return _bot
 

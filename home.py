@@ -3,7 +3,8 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, CallbackQuery, FSInputFile, InlineKeyboardButton, WebAppInfo
-from config import BOT_TITLE, SUPPORT_LINK, WEBAPP_URL
+from config import BOT_TITLE, SUPPORT_LINK
+import webapp
 from db import users, orders, get_force_channels, is_admin, get_panels
 from utils import B, KB, esc, fmt_curr, fmt_ist, edit, SEP, normalize_support
 
@@ -70,8 +71,8 @@ async def join_prompt():
                 url = "https://t.me/" + handle[1:]
         if url:
             label = ch.get("title") or f"Channel {idx}"
-            rows.append([B(f"📢 Join {label[:24]}", url=url, style="primary")])
-    rows.append([B("✅ Verify Joined", "verify_join", style="success")])
+            rows.append([B(f"+ Join {label[:24]}", url=url, style="primary")])
+    rows.append([B("✦ Verify Joined", "verify_join", style="success")])
     text = (
         f"🔐 <b>{esc(BOT_TITLE)} — Channel Verification</b>\n"
         f"{SEP}\n"
@@ -100,24 +101,28 @@ async def home_view(uid, full_name, username=None):
     )
 
     rows = []
-    if WEBAPP_URL and WEBAPP_URL.startswith("https://"):
-        rows.append([InlineKeyboardButton(text="🚀 Open Mini App Store", web_app=WebAppInfo(url=f"{WEBAPP_URL}/webapp"))])
+    mini_url = webapp.get_webapp_url()
+    if mini_url:
+        rows.append([B("✦ Open Mini App", web_app=WebAppInfo(url=mini_url), style="success")])
     rows.extend([
-        [B("🛒 Buy Telegram Account", "buy", style="success")],
         [
-            B("💳 Deposit Money (UPI)", "recharge", style="success"),
-            B("⚡ All Apps & SMM", "more_services", style="primary"),
+            B("✧ Buy Account", "buy", style="success"),
+            B("+ Deposit UPI", "recharge", style="primary"),
+        ],
+        [B("◇ All Apps & SMM", "more_services", style="primary")],
+        [
+            B("◇ Profile", "stats", style="primary"),
+            B("◇ Orders", "history", style="primary"),
         ],
     ])
-    row3 = [B("👤 Profile", "stats", style="primary")]
-    if sup:
-        row3.append(B("👨‍💻 Support", url=sup, style="primary"))
-    else:
-        row3.append(B("📜 Order History", "history", style="primary"))
-    rows.append(row3)
-
     if await is_admin(uid):
-        rows.append([B("⚙️ Admin Panel", "adm:home", style="danger")])
+        bottom = [B("⊗ Admin Panel", "adm:home", style="danger")]
+        bottom.append(B("ⓘ Support", url=sup, style="primary") if sup else B("✦ Services", "more_services", style="primary"))
+        rows.append(bottom)
+    else:
+        bottom = [B("◇ WhatsApp", "wp_terms", style="danger")]
+        bottom.append(B("ⓘ Support", url=sup, style="primary") if sup else B("✦ Buy Account", "buy", style="primary"))
+        rows.append(bottom)
     return text, KB(*rows)
 
 
@@ -178,15 +183,15 @@ async def more_services(cq: CallbackQuery, state: FSMContext):
         "<blockquote>Select a service below:</blockquote>"
     )
     rows = [
-        [B("💬 Buy WhatsApp Account", "wp_terms", style="success")],
-        [B("🔥 All Apps OTP Panel", "s3_user_root", style="primary")],
-        [B("🚀 Social Media (SMM)", "feature_smm_external", style="primary")],
+        [B("✦ Buy WhatsApp Account", "wp_terms", style="success")],
+        [B("◇ All Apps OTP", "s3_user_root", style="primary")],
+        [B("◇ SMM Panel", "feature_smm_external", style="primary")],
     ]
     for p in await get_panels():
         if p.get("active", True) and p.get("kind") == "smm_v2":
-            rows.append([B(f"🌐 {p['name'][:28]}", f"cp:{p['id']}:0", style="primary")])
-    rows.append([B("📜 Order History", "history", style="success")])
-    rows.append([B("⬅️ Back to Main Menu", "back_main", style="primary")])
+            rows.append([B(f"▸ {p['name'][:28]}", f"cp:{p['id']}:0", style="primary")])
+    rows.append([B("◇ Order History", "history", style="primary")])
+    rows.append([B("⊗ Main Menu", "back_main", style="danger")])
     kb = KB(*rows)
     await edit(cq, text, kb)
     await cq.answer()
@@ -209,11 +214,11 @@ async def profile(cq: CallbackQuery):
         + "</blockquote>\n"
     )
     rows = [
-        [B("📜 Order History", "history", style="success"), B("💳 Deposit (UPI)", "recharge", style="success")],
+        [B("◇ Order History", "history", style="primary"), B("✦ Deposit UPI", "recharge", style="success")],
     ]
     if sup:
-        rows.append([B("👨‍💻 Contact Support", url=sup, style="primary")])
-    rows.append([B("⬅️ Back to Main Menu", "back_main", style="primary")])
+        rows.append([B("ⓘ Support", url=sup, style="primary")])
+    rows.append([B("⊗ Main Menu", "back_main", style="danger")])
     await edit(cq, text, KB(*rows))
     await cq.answer()
 
@@ -236,12 +241,12 @@ async def history(cq: CallbackQuery):
     for o in rows:
         if o.get("type") == "tg":
             if o.get("lsz_item_id") and o.get("_id"):
-                kb_rows.append([B(f"📩 Get OTP · {o.get('number', '')}", f"lsz:otp:{o['_id']}", style="success")])
+                kb_rows.append([B(f"✦ Get OTP · {o.get('number', '')}", f"lsz:otp:{o['_id']}", style="success")])
             elif o.get("session") and o.get("_id"):
-                kb_rows.append([B(f"📩 Get OTP · {o.get('number', '')}", f"tg:otp:{o['_id']}", style="success")])
+                kb_rows.append([B(f"✦ Get OTP · {o.get('number', '')}", f"tg:otp:{o['_id']}", style="success")])
             elif o.get("api_order_id"):
-                kb_rows.append([B(f"📩 Get OTP · {o.get('number', '')}", f"s2:otp:{o['api_order_id']}", style="success")])
-    kb_rows.append([B("👤 Profile", "stats", style="primary"), B("🏠 Main Menu", "back_main", style="primary")])
+                kb_rows.append([B(f"✦ Get OTP · {o.get('number', '')}", f"s2:otp:{o['api_order_id']}", style="success")])
+    kb_rows.append([B("◇ Profile", "stats", style="primary"), B("⊗ Main Menu", "back_main", style="danger")])
     await edit(
         cq,
         f"📜 <b>Your last {len(rows)} orders</b>\n{SEP}\n" + "\n".join(lines),

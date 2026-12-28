@@ -229,15 +229,16 @@ async def main():
         await bot.delete_webhook(drop_pending_updates=False)
         me = await bot.get_me()
         notify.set_bot_username(me.username)
-        if WEBAPP_URL and WEBAPP_URL.startswith("https://"):
+        mini_url = webapp.get_webapp_url()
+        if mini_url:
             try:
                 await bot.set_chat_menu_button(
                     menu_button=MenuButtonWebApp(
-                        text="Open Store",
-                        web_app=WebAppInfo(url=f"{WEBAPP_URL}/webapp"),
+                        text="✦ Store",
+                        web_app=WebAppInfo(url=mini_url),
                     )
                 )
-                print(f"[bot] Mini App ready at {WEBAPP_URL}/webapp")
+                print(f"[bot] Mini App ready at {mini_url}")
             except Exception as e:
                 print(f"[bot] set_chat_menu_button skipped: {e}")
         if me.first_name != BOT_TITLE:

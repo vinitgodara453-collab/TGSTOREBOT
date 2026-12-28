@@ -6,12 +6,13 @@ import hmac
 import json
 import time
 import urllib.parse
+import re
 from io import BytesIO
 
 from aiohttp import web
 from bson import ObjectId
 
-from config import BOT_TOKEN, BOT_TITLE, SUPPORT_LINK
+from config import BOT_TOKEN, BOT_TITLE, BOT_USERNAME, SUPPORT_LINK, WEBAPP_SLUG, WEBAPP_URL
 from db import (
     get_balance,
     get_settings,
@@ -107,9 +108,36 @@ def _safe_err_text(err):
     return clean
 
 
+def get_webapp_slug() -> str:
+    """Return a strictly sanitized lowercase URL slug matching the bot's username."""
+    raw = (notify.get_bot_username() or BOT_USERNAME or BOT_TITLE or "store").lower().lstrip("@")
+    return re.sub(r"[^a-z0-9_]", "", raw) or WEBAPP_SLUG
+
+
+def get_webapp_url() -> str:
+    """Return the branded HTTPS Mini App URL (https://<domain>/<bot_username>)."""
+    if not WEBAPP_URL or not WEBAPP_URL.startswith("https://"):
+        return ""
+    return f"{WEBAPP_URL}/{get_webapp_slug()}"
+
+
 async def handle_webapp_page(_request):
-    html_page = WEBAPP_HTML.replace("__BOT_TITLE__", strip_html(BOT_TITLE)[:40])
+    title = strip_html(BOT_TITLE)[:40]
+    handle = strip_html(notify.get_bot_username() or BOT_USERNAME or BOT_TITLE).lstrip("@")[:40]
+    html_page = (
+        WEBAPP_HTML
+        .replace("__BOT_TITLE__", title)
+        .replace("__BOT_HANDLE__", f"@{handle}")
+    )
     return web.Response(text=html_page, content_type="text/html", charset="utf-8")
+
+
+async def handle_slug_page(request):
+    slug = (request.match_info.get("slug") or "").strip().lower()
+    allowed = {WEBAPP_SLUG, get_webapp_slug(), "webapp"}
+    if not slug or slug not in allowed:
+        return web.Response(status=404, text="Not Found")
+    return await handle_webapp_page(request)
 
 
 async def handle_me(request):
@@ -397,6 +425,8 @@ def register_routes(app: web.Application) -> None:
     app.router.add_get("/api/webapp/otp", handle_otp)
     app.router.add_post("/api/webapp/deposit", handle_deposit_qr)
     app.router.add_post("/api/webapp/utr", handle_submit_utr)
+    # Branded bot-name route (e.g. /tg_x_storezbot) — strictly allowlisted
+    app.router.add_get("/{slug}", handle_slug_page)
 
 
 WEBAPP_HTML = r"""<!DOCTYPE html>
@@ -425,9 +455,9 @@ body{background:var(--bg);color:var(--txt);padding:14px 14px 86px;min-height:100
 .badge{display:inline-block;padding:2px 7px;border-radius:7px;font-size:11px;font-weight:700;margin-right:4px;background:#1e293b;color:#cbd5e1;}
 .badge.ok{background:rgba(16,185,129,.18);color:#6ee7b7;}
 .badge.prem{background:rgba(245,158,11,.2);color:#fcd34d;}
-.btn{border:none;border-radius:11px;padding:10px 14px;font-weight:700;font-size:13px;cursor:pointer;color:#fff;background:var(--accent2);width:100%;}
-.btn.green{background:var(--accent);color:#052e16;}
-.btn.red{background:var(--danger);}
+.btn{border:none;border-radius:12px;padding:11px 14px;font-weight:800;font-size:12.5px;letter-spacing:.6px;cursor:pointer;color:#fff;background:linear-gradient(135deg,#2563eb,#3b82f6);box-shadow:0 3px 10px rgba(37,99,235,.28);width:100%;transition:.15s;}
+.btn.green{background:linear-gradient(135deg,#059669,#10b981);color:#ecfdf5;box-shadow:0 3px 10px rgba(16,185,129,.28);}
+.btn.red{background:linear-gradient(135deg,#dc2626,#ef4444);box-shadow:0 3px 10px rgba(239,68,68,.26);}
 .btn:disabled{opacity:.55;cursor:not-allowed;}
 .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:8px;}
 .chip{white-space:nowrap;padding:6px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:12px;font-weight:700;cursor:pointer;}
@@ -447,7 +477,7 @@ body{background:var(--bg);color:var(--txt);padding:14px 14px 86px;min-height:100
 <div id="toast" class="toast"></div>
 <div class="hdr">
   <div>
-    <div class="brand">⚡️ __BOT_TITLE__</div>
+    <div class="brand">✦ __BOT_TITLE__<div style="font-size:11px;font-weight:600;color:#6ee7b7;margin-top:2px;letter-spacing:.3px">__BOT_HANDLE__</div></div>
     <div class="muted" id="subStatus">Live Verified Store</div>
   </div>
   <div class="bal" id="balPill">₹0.00</div>

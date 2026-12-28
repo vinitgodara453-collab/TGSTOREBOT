@@ -64,7 +64,7 @@ async def show_s1_menu(target, uid, page=0, query=None):
             "<i>Try 🌐 Server 2 or check back soon!</i>",
             KB(
                 [B("🌐 Switch to Server 2", "tg:s2:0", style="primary")],
-                [B("⬅️ Server Selection", "buy", style="primary"), B("🏠 Main Menu", "back_main", style="primary")],
+                [B("⬅️ Server Selection", "buy", style="primary"), B("⊗ Main Menu", "back_main", style="danger")],
             ),
         )
     if query:
@@ -92,7 +92,7 @@ async def show_s1_menu(target, uid, page=0, query=None):
         nums = [B(f"[{p + 1}]" if p == page else str(p + 1), f"tg:s1:{p}") for p in range(pages)]
         kb_rows += chunk(nums, 8)
     kb_rows.append([B("🔎 Search Country", "s1:search", style="primary"), B("🌐 Server 2", "tg:s2:0", style="primary")])
-    kb_rows.append([B("⬅️ Server List", "buy", style="primary"), B("🏠 Main Menu", "back_main", style="primary")])
+    kb_rows.append([B("⊗ Servers", "buy", style="danger"), B("⊗ Main Menu", "back_main", style="danger")])
     head = f"🔍 <b>Server 1 Search:</b> <code>{esc(query)}</code>" if query else "🖥️ <b>Server 1 — Direct Accounts</b>"
     text = (
         f"💰 <b>Your Balance:</b> {bal}\n{head}\n{LINE}\n"
@@ -121,13 +121,13 @@ async def show_s2_menu(target, uid, page=0, query=None):
                 target,
                 f"🌐 <b>Server 2 — Instant Accounts</b>\n{LINE}\n"
                 f"⚠️ <b>Temporarily unavailable:</b> <i>{esc(err or 'Try again in a few seconds')}</i>",
-                KB([B("🔄 Retry", "tg:s2:0", style="success")], [B("🖥️ Try Server 1", "tg:s1:0", style="primary")], [B("🏠 Main Menu", "back_main", style="primary")]),
+                KB([B("🔄 Retry", "tg:s2:0", style="success")], [B("🖥️ Try Server 1", "tg:s1:0", style="primary")], [B("⊗ Main Menu", "back_main", style="danger")]),
             )
         if not rows:
             return await edit(
                 target,
                 f"🌐 <b>Server 2 — Instant Accounts</b>\n{LINE}\n📭 <b>No accounts listed right now.</b>",
-                KB([B("🔄 Refresh", "tg:s2:0", style="primary")], [B("🖥️ Server 1", "tg:s1:0", style="success")], [B("🏠 Main Menu", "back_main", style="primary")]),
+                KB([B("🔄 Refresh", "tg:s2:0", style="primary")], [B("🖥️ Server 1", "tg:s1:0", style="success")], [B("⊗ Main Menu", "back_main", style="danger")]),
             )
         if query:
             q = query.lower().strip()
@@ -159,7 +159,7 @@ async def show_s2_menu(target, uid, page=0, query=None):
                 nav.append(B("Next ➡️", f"tg:s2:{page + 1}"))
             kb_rows.append(nav)
         kb_rows.append([B("🔎 Search Country", "s2:search", style="primary"), B("🖥️ Server 1", "tg:s1:0", style="primary")])
-        kb_rows.append([B("⬅️ Server List", "buy", style="primary"), B("🏠 Main Menu", "back_main", style="primary")])
+        kb_rows.append([B("⊗ Servers", "buy", style="danger"), B("⊗ Main Menu", "back_main", style="danger")])
         head = f"🔍 <b>Server 2 Search:</b> <code>{esc(query)}</code>" if query else "🌐 <b>Server 2 — Instant Accounts</b>"
         text = (
             f"💰 <b>Your Balance:</b> {bal}\n{head}\n{LINE}\n"
@@ -172,7 +172,7 @@ async def show_s2_menu(target, uid, page=0, query=None):
     if await _qc_s2_ready():
         rows = await s2_view()
         if not rows:
-            return await edit(target, "❌ <b>Server 2 is temporarily unavailable.</b>", KB([B("🖥️ Server 1", "tg:s1:0", style="success")], [B("🏠 Main Menu", "back_main", style="primary")]))
+            return await edit(target, "❌ <b>Server 2 is temporarily unavailable.</b>", KB([B("🖥️ Server 1", "tg:s1:0", style="success")], [B("⊗ Main Menu", "back_main", style="danger")]))
         if query:
             q = query.lower().strip()
             rows = [r for r in rows if q in str(r.get("country_code") or "").lower() or q in str(r.get("name") or "").lower()]
@@ -188,7 +188,7 @@ async def show_s2_menu(target, uid, page=0, query=None):
         if pages > 1 and not query:
             kb_rows += chunk([B(f"[{p + 1}]" if p == page else str(p + 1), f"tg:s2:{p}") for p in range(pages)], 8)
         kb_rows.append([B("🔎 Search Country", "s2:search", style="primary"), B("🖥️ Server 1", "tg:s1:0", style="primary")])
-        kb_rows.append([B("⬅️ Server List", "buy", style="primary"), B("🏠 Main Menu", "back_main", style="primary")])
+        kb_rows.append([B("⊗ Servers", "buy", style="danger"), B("⊗ Main Menu", "back_main", style="danger")])
         return await edit(
             target,
             f"💰 <b>Your Balance:</b> {bal}\n🌐 <b>Server 2 — API Panel</b>\n{LINE}\n<b>📄 Page:</b> {page + 1}/{pages}",
@@ -206,7 +206,7 @@ async def show_s2_menu(target, uid, page=0, query=None):
         f"🌐 <b>Server 2 — Instant Accounts</b>\n{LINE}\n"
         "⚠️ <b>Server 2 is currently being set up by admin.</b>\n\n"
         "<i>Meanwhile, you can purchase verified accounts from 🖥️ Server 1!</i>",
-        KB([B("🖥️ Open Server 1 (Direct Accounts)", "tg:s1:0", style="success")], [B("🏠 Main Menu", "back_main", style="primary")]),
+        KB([B("🖥️ Open Server 1 (Direct Accounts)", "tg:s1:0", style="success")], [B("⊗ Main Menu", "back_main", style="danger")]),
     )
 
 
@@ -240,9 +240,9 @@ async def entry(cq: CallbackQuery, state: FSMContext):
         "👇 <b>Choose a server to continue:</b>"
     )
     kb = KB(
-        [B(f"🖥️ Server 1 · Direct Stock ({s1_count})", "tg:s1:0", style="success")],
-        [B("🌐 Server 2 · Instant Accounts", "tg:s2:0", style="primary")],
-        [B("🏠 Main Menu", "back_main", style="primary")],
+        [B(f"✦ Server 1 · Direct ({s1_count})", "tg:s1:0", style="success")],
+        [B("◇ Server 2 · Instant", "tg:s2:0", style="primary")],
+        [B("⊗ Main Menu", "back_main", style="danger")],
     )
     await edit(cq, text, kb)
 
@@ -300,16 +300,16 @@ async def s1_country_detail(cq: CallbackQuery):
     if bal < price:
         text += f"\n❌ <b>Insufficient Balance!</b>\n<i>Shortage: {fmt_curr(price - bal)}</i>"
         kb = KB(
-            [B("💳 Deposit Money (UPI)", "recharge", style="success")],
+            [B("+ Deposit UPI", "recharge", style="success")],
             [B("⬅️ Back to Server 1", "tg:s1:0", style="primary")],
-            [B("🏠 Main Menu", "back_main", style="primary")],
+            [B("⊗ Main Menu", "back_main", style="danger")],
         )
     else:
         text += "\n✅ <b>Ready to purchase?</b>"
         kb = KB(
             [B(f"🛒 Buy for {fmt_short(price)}", f"s1:confirm:{kid}:{price:.2f}", style="success")],
             [B("⬅️ Back to Server 1", "tg:s1:0", style="primary")],
-            [B("🏠 Main Menu", "back_main", style="primary")],
+            [B("⊗ Main Menu", "back_main", style="danger")],
         )
     await edit(cq, text, kb)
 
@@ -332,7 +332,7 @@ async def s1_confirm(cq: CallbackQuery):
         return await edit(
             cq,
             f"❌ <b>Insufficient Balance!</b>\n<i>Shortage: {fmt_curr(need)}</i>",
-            KB([B("💳 Deposit Money (UPI)", "recharge", style="success")], [B("⬅️ Back to Server 1", "tg:s1:0", style="primary")]),
+            KB([B("+ Deposit UPI", "recharge", style="success")], [B("⬅️ Back to Server 1", "tg:s1:0", style="primary")]),
         )
     acc = await tg_stock.find_one_and_update(
         {"country": row["country_key"], "price": price, "sold": {"$ne": True}},
@@ -373,12 +373,12 @@ async def s1_confirm(cq: CallbackQuery):
     )
     btns = []
     if has_sess:
-        btns.append([B("📩 Get OTP", f"tg:otp:{oid}", style="success"), B("📋 Copy Number", copy=acc["number"])])
+        btns.append([B("📩 Get OTP", f"tg:otp:{oid}", style="success"), B("◇ Copy Number", copy=acc["number"])])
     else:
-        btns.append([B("📋 Copy Number", copy=acc["number"])])
+        btns.append([B("◇ Copy Number", copy=acc["number"])])
     if pw:
-        btns.append([B("🔑 Copy 2FA Pass", copy=pw)])
-    btns.append([B("🏠 Main Menu", "back_main", style="primary")])
+        btns.append([B("◇ Copy 2FA", copy=pw)])
+    btns.append([B("⊗ Main Menu", "back_main", style="danger")])
     hint = "\n\n<i>1. Login with this number in Telegram.\n2. Tap <b>Get OTP</b> below to receive the real login code.</i>" if has_sess else ""
     await edit(
         cq,
@@ -579,7 +579,7 @@ async def _execute_lsz_buy(cq: CallbackQuery, candidates):
             return await edit(
                 cq,
                 f"❌ <b>Insufficient Balance!</b>\n<i>Shortage: {fmt_curr(need)}</i>",
-                KB([B("💳 Deposit Money (UPI)", "recharge", style="success")], [B("⬅️ Back to Server 2", "tg:s2:0", style="primary")]),
+                KB([B("+ Deposit UPI", "recharge", style="success")], [B("⬅️ Back to Server 2", "tg:s2:0", style="primary")]),
             )
         ok, res, err = await lzt.buy_item(it["item_id"], it["lzt_price"])
         if not ok:
@@ -608,12 +608,12 @@ async def _execute_lsz_buy(cq: CallbackQuery, candidates):
         bal = await get_balance(uid)
         twofa_line = f"\n🔐 <b>2-Step Password:</b> <code>{esc(pw)}</code>" if pw else "\n🔓 <b>2-Step Verification:</b> None (Direct Login)"
         btns = [
-            [B("📩 Get OTP (Auto)", f"lsz:otp:{oid}", style="success"), B("📋 Copy Number", copy=res["phone"])],
-            [B("🔄 Refresh Login Info", f"lsz:sync:{oid}", style="primary")],
+            [B("✦ Get OTP (Auto)", f"lsz:otp:{oid}", style="success"), B("◇ Copy Number", copy=res["phone"])],
+            [B("↺ Refresh Login", f"lsz:sync:{oid}", style="primary")],
         ]
         if pw:
-            btns.insert(1, [B("🔑 Copy 2FA Pass", copy=pw)])
-        btns.append([B("🏠 Main Menu", "back_main", style="primary")])
+            btns.insert(1, [B("◇ Copy 2FA", copy=pw)])
+        btns.append([B("⊗ Main Menu", "back_main", style="danger")])
         return await edit(
             cq,
             f"<pre>✅ Purchased Successfully!</pre>\n{LINE}\n"
@@ -632,7 +632,7 @@ async def _execute_lsz_buy(cq: CallbackQuery, candidates):
     await edit(
         cq,
         f"❌ <b>Purchase Failed:</b>\n<i>{esc(safe_err)}</i>\n<i>You were not charged.</i>",
-        KB([B("🔄 Try Again", "tg:s2:0", style="primary")], [B("🏠 Main Menu", "back_main", style="primary")]),
+        KB([B("🔄 Try Again", "tg:s2:0", style="primary")], [B("⊗ Main Menu", "back_main", style="danger")]),
     )
 
 
@@ -705,8 +705,8 @@ async def get_lsz_otp(cq: CallbackQuery):
             )
         kb_rows = [[B("📋 Copy OTP", copy=code), B("🔄 Refresh OTP", f"lsz:otp:{oid_str}", style="primary")]]
         if pw:
-            kb_rows.append([B("🔑 Copy 2FA Pass", copy=pw)])
-        kb_rows.append([B("🏠 Main Menu", "back_main", style="primary")])
+            kb_rows.append([B("◇ Copy 2FA", copy=pw)])
+        kb_rows.append([B("⊗ Main Menu", "back_main", style="danger")])
         return await cq.message.answer(
             f"<pre>✅ Telegram Login OTP</pre>\n{LINE}\n"
             f"📞 <b>Number:</b> <code>{esc(o['number'])}</code>\n"
@@ -753,9 +753,9 @@ async def sync_lsz_login(cq: CallbackQuery):
     cur_phone = phone or o.get("number") or ""
     cur_pw = pw or o.get("password") or ""
     twofa = f"🔐 <b>2-Step Password:</b> <code>{esc(cur_pw)}</code>" if cur_pw else "🔓 <b>2-Step Verification:</b> None (Direct Login)"
-    btns = [[B("📩 Get OTP (Auto)", f"lsz:otp:{oid_str}", style="success"), B("📋 Copy Number", copy=cur_phone)]]
+    btns = [[B("✦ Get OTP (Auto)", f"lsz:otp:{oid_str}", style="success"), B("◇ Copy Number", copy=cur_phone)]]
     if cur_pw:
-        btns.append([B("🔑 Copy 2FA Pass", copy=cur_pw)])
+        btns.append([B("◇ Copy 2FA", copy=cur_pw)])
     await cq.message.answer(
         f"✅ <b>Fresh Login Info Synced</b>\n{LINE}\n"
         f"📞 <b>Number:</b> <code>{esc(cur_phone)}</code>\n{twofa}\n\n"
@@ -796,8 +796,8 @@ async def get_local_otp(cq: CallbackQuery):
             )
         kb_rows = [[B("📋 Copy OTP", copy=code), B("🔄 Refresh OTP", f"tg:otp:{oid_str}", style="primary")]]
         if pw:
-            kb_rows.append([B("🔑 Copy 2FA Pass", copy=pw)])
-        kb_rows.append([B("🏠 Main Menu", "back_main", style="primary")])
+            kb_rows.append([B("◇ Copy 2FA", copy=pw)])
+        kb_rows.append([B("⊗ Main Menu", "back_main", style="danger")])
         return await cq.message.answer(
             f"<pre>✅ Telegram Login OTP</pre>\n{LINE}\n"
             f"📞 <b>Number:</b> <code>{esc(o['number'])}</code>\n"
@@ -840,7 +840,7 @@ async def qc2_country(cq: CallbackQuery):
         f"💰 <b>Your Balance:</b> {fmt_curr(bal)}\n"
     )
     if bal < price:
-        kb = KB([B("💳 Deposit Money (UPI)", "recharge", style="success")], [B("⬅️ Back", "tg:s2:0", style="primary")])
+        kb = KB([B("+ Deposit UPI", "recharge", style="success")], [B("⬅️ Back", "tg:s2:0", style="primary")])
     elif qty < 1:
         kb = KB([B("⬅️ Back", "tg:s2:0", style="primary")])
     else:
@@ -857,7 +857,7 @@ async def qc2_confirm(cq: CallbackQuery):
     _, _, code, shown = cq.data.split(":", 3)
     await cq.answer("🔄 Processing purchase...")
     r = await buy_tg(cq.from_user.id, code, float(shown))
-    back = KB([B("⬅️ Back", "tg:s2:0", style="primary")], [B("🏠 Main Menu", "back_main", style="primary")])
+    back = KB([B("⬅️ Back", "tg:s2:0", style="primary")], [B("⊗ Main Menu", "back_main", style="danger")])
     k = r["kind"]
     if k == "ok":
         o = r["order"]
@@ -870,9 +870,9 @@ async def qc2_confirm(cq: CallbackQuery):
             f"<b>💸 Balance:</b> {fmt_curr(r['balance'])}\n{LINE}\n"
             "<i>Click 'Get OTP' to receive the login code.</i>"
         )
-        return await edit(cq, text, KB([B("📩 Get OTP", f"s2:otp:{o['api_order_id']}", style="success"), B("📋 Copy Number", copy=o["number"])]))
+        return await edit(cq, text, KB([B("📩 Get OTP", f"s2:otp:{o['api_order_id']}", style="success"), B("◇ Copy Number", copy=o["number"])]))
     if k == "funds":
-        return await edit(cq, f"❌ <b>Insufficient Balance!</b>\n<i>Shortage: {fmt_curr(r['need'])}</i>", KB([B("💳 Deposit Money (UPI)", "recharge", style="success")], [B("⬅️ Back", "tg:s2:0", style="primary")]))
+        return await edit(cq, f"❌ <b>Insufficient Balance!</b>\n<i>Shortage: {fmt_curr(r['need'])}</i>", KB([B("+ Deposit UPI", "recharge", style="success")], [B("⬅️ Back", "tg:s2:0", style="primary")]))
     await edit(cq, f"❌ <b>Purchase Failed</b>\n{r['text']}", back)
 
 

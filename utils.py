@@ -67,15 +67,29 @@ def short(t, n):
     return t if len(t) <= n else t[:n - 1] + "…"
 
 
-def B(text, cb=None, url=None, copy=None, style=None):
+_SC_MAP = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ",
+)
+
+
+def small_caps(text):
+    """Stylize Latin letters in button labels into Unicode Small Caps (keeps digits/symbols/emojis)."""
+    return str(text if text is not None else "").translate(_SC_MAP)
+
+
+def B(text, cb=None, url=None, copy=None, style=None, web_app=None, raw=False):
+    label = str(text if text is not None else "") if raw else small_caps(text)
     kw = {}
     if style and _HAS_STYLE:
         kw["style"] = style
+    if web_app is not None:
+        return InlineKeyboardButton(text=label, web_app=web_app, **kw)
     if url:
-        return InlineKeyboardButton(text=text, url=url, **kw)
+        return InlineKeyboardButton(text=label, url=url, **kw)
     if copy is not None:
-        return InlineKeyboardButton(text=text, copy_text=CopyTextButton(text=str(copy)), **kw)
-    return InlineKeyboardButton(text=text, callback_data=cb, **kw)
+        return InlineKeyboardButton(text=label, copy_text=CopyTextButton(text=str(copy)), **kw)
+    return InlineKeyboardButton(text=label, callback_data=cb, **kw)
 
 
 def KB(*rows):
@@ -91,10 +105,10 @@ def pager_row(page, pages, cb_fn, noop):
         return []
     row = []
     if page > 0:
-        row.append(B("⬅️ Prev", cb_fn(page - 1)))
-    row.append(B(f"{page + 1}/{pages}", noop))
+        row.append(B("◂ Prev", cb_fn(page - 1), style="primary"))
+    row.append(B(f"◇ {page + 1}/{pages}", noop, style="primary"))
     if page < pages - 1:
-        row.append(B("Next ➡️", cb_fn(page + 1)))
+        row.append(B("Next ▸", cb_fn(page + 1), style="primary"))
     return row
 
 
