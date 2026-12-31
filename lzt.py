@@ -14,7 +14,8 @@ import notify
 
 _session = None
 _fx_cache = {"t": 0.0, "usd_inr": 88.0, "rub_inr": 0.95, "eur_inr": 92.0}
-_balance_id_cache = {"t": 0.0, "id": 327311}
+_balance_id_cache = {"t": 0.0, "id": None, "balances": []}
+_item_cache = {}
 PANEL_STATUS = {
     "ok": False,
     "balance": 0.0,
@@ -23,7 +24,15 @@ PANEL_STATUS = {
     "fx_updated_at": 0.0,
     "last_err": "",
 }
-_LOW_BAL_WORDS = ("not enough money", "insufficient", "add credit", "low balance", "недостаточно", "balance", "deposit?amount")
+_LOW_BAL_WORDS = (
+    "not enough money",
+    "insufficient funds",
+    "insufficient balance",
+    "add credit",
+    "low balance",
+    "недостаточно",
+    "deposit?amount",
+)
 
 
 def _is_low_balance_msg(msg):
@@ -153,8 +162,9 @@ async def _sess():
             timeout=aiohttp.ClientTimeout(total=20),
             connector=aiohttp.TCPConnector(
                 ssl=ssl.create_default_context(cafile=certifi.where()),
-                limit=25,
-                ttl_dns_cache=300,
+                limit=40,
+                keepalive_timeout=60,
+                ttl_dns_cache=600,
             ),
         )
     return _session
@@ -253,32 +263,74 @@ async def get_balance(token=None, base_url=None):
     bal = float(u.get("balance") or 0)
     cur = str(u.get("currency") or d.get("currency") or "usd").upper()
     
-    # Cache user balance_id for fast-buy
+    # Cache all user balance wallets for smart funded-wallet selection on fast-buy
     balances = u.get("balances")
     if isinstance(balances, list) and balances:
-        b0 = balances[0]
-        if isinstance(b0, dict) and b0.get("balance_id"):
-            _balance_id_cache["id"] = int(b0["balance_id"])
-            _balance_id_cache["t"] = time.time()
-            
+        _balance_id_cache["balances"] = [b for b in balances if isinstance(b, dict)]
+        picked = _pick_balance_id(_balance_id_cache["balances"], required_amount=0.0, preferred_currency=cur)
+        _balance_id_cache["id"] = picked
+        _balance_id_cache["t"] = time.time()
+
     if token is None and base_url is None:
         PANEL_STATUS.update({"ok": True, "balance": bal, "currency": cur, "last_sync_at": time.time(), "last_err": ""})
     return True, bal, cur, ""
 
 
-async def _get_balance_id():
+def _pick_balance_id(balances, required_amount=0.0, preferred_currency=""):
+    """Select a funded balance_id matching currency/amount; return None to let API use default wallet."""
+    pref = str(preferred_currency or "").strip().lower()
+    candidates = []
+    for b in (balances or []):
+        if not isinstance(b, dict):
+            continue
+        bid = b.get("balance_id") or b.get("id")
+        if not bid:
+            continue
+        try:
+            bid_int = int(bid)
+            amt = float(b.get("balance") if b.get("balance") is not None else (b.get("amount") or 0))
+        except Exception:
+            continue
+        bcur = str(b.get("currency") or "").strip().lower()
+        candidates.append((bid_int, amt, bcur))
+    if not candidates:
+        return None
+    req = float(required_amount or 0)
+    # 1. Prefer matching currency with enough funds
+    if pref:
+        matching = [c for c in candidates if c[2] == pref and c[1] >= req]
+        if matching:
+            matching.sort(key=lambda x: x[1], reverse=True)
+            return matching[0][0]
+    # 2. Any wallet with enough funds (highest balance first)
+    funded = [c for c in candidates if c[1] >= req and c[1] > 0]
+    if funded:
+        funded.sort(key=lambda x: x[1], reverse=True)
+        return funded[0][0]
+    # 3. Highest positive wallet if known
+    pos = [c for c in candidates if c[1] > 0]
+    if pos:
+        pos.sort(key=lambda x: x[1], reverse=True)
+        return pos[0][0]
+    return None
+
+
+async def _get_balance_id(required_amount=0.0, preferred_currency="", force_refresh=False):
     now = time.time()
-    if now - _balance_id_cache["t"] < 3600 and _balance_id_cache["id"]:
-        return _balance_id_cache["id"]
+    if not force_refresh and _balance_id_cache["balances"] and (now - _balance_id_cache["t"] < 900):
+        return _pick_balance_id(_balance_id_cache["balances"], required_amount, preferred_currency)
     st, d = await request("GET", "/me", timeout=8)
     if st == 200 and isinstance(d, dict):
-        u = d.get("user") or {}
+        u = d.get("user") if isinstance(d.get("user"), dict) else d
         bals = u.get("balances") or []
-        if bals and isinstance(bals[0], dict) and bals[0].get("balance_id"):
-            _balance_id_cache["id"] = int(bals[0]["balance_id"])
+        cur = str(u.get("currency") or d.get("currency") or preferred_currency or "").lower()
+        if isinstance(bals, list) and bals:
+            _balance_id_cache["balances"] = [b for b in bals if isinstance(b, dict)]
+            picked = _pick_balance_id(_balance_id_cache["balances"], required_amount, cur)
+            _balance_id_cache["id"] = picked
             _balance_id_cache["t"] = now
-            return _balance_id_cache["id"]
-    return _balance_id_cache["id"] or 327311
+            return picked
+    return None
 
 
 def _extract_country_code(item):
@@ -464,6 +516,11 @@ async def country_listings(cc, page=1, cat="all"):
             continue
         seen.add(norm["item_id"])
         out.append(norm)
+        _item_cache[int(norm["item_id"])] = (norm, time.time())
+    if len(_item_cache) > 500:
+        cutoff = time.time() - 60
+        for _k in [k for k, v in list(_item_cache.items()) if v[1] < cutoff]:
+            _item_cache.pop(_k, None)
     out.sort(key=lambda x: x["my_price"])
 
     if int(page or 1) == 1 and cat == "all" and out:
@@ -515,21 +572,57 @@ def _extract_login_fields(item):
     return phone, str(pw or "").strip(), raw
 
 
-async def buy_item(item_id, expected_lzt_price):
-    bal_id = await _get_balance_id()
-    payload = {"price": float(expected_lzt_price)}
-    if bal_id:
-        payload["balance_id"] = int(bal_id)
+def _is_retryable_buy_error(msg):
+    low = str(msg or "").lower()
+    return "retry_request" in low or "try again" in low or "temporarily busy" in low
 
-    st, d = await request(
-        "POST",
-        f"/{int(item_id)}/fast-buy",
-        json=payload,
-        timeout=30,
-    )
+
+async def buy_item(item_id, expected_lzt_price, preferred_currency=""):
+    iid = int(item_id)
+    price_val = round(float(expected_lzt_price), 4)
+    _item_cache.pop(iid, None)
+
+    bal_id = await _get_balance_id(required_amount=price_val, preferred_currency=preferred_currency)
+    tried_without_bal_id = False
+    st, d = 0, {}
+    msg = ""
+
+    # Official LZT fast-buy supports repeating 'retry_request' immediately under load,
+    # and if an explicit balance_id ever causes a wallet/balance error, retry once WITHOUT balance_id.
+    for attempt in range(6):
+        payload = {"price": price_val}
+        if bal_id and not tried_without_bal_id:
+            payload["balance_id"] = int(bal_id)
+
+        st, d = await request(
+            "POST",
+            f"/{iid}/fast-buy",
+            json=payload,
+            timeout=18,
+        )
+        if st < 400 and not d.get("errors"):
+            break
+
+        msg = _err_msg(d, "Purchase failed on Server 2")
+        low_msg = msg.lower()
+
+        # If explicit balance_id was rejected or hit wrong wallet, drop it & retry instantly!
+        if bal_id and not tried_without_bal_id and (
+            "balance" in low_msg or _is_low_balance_msg(msg) or st in (400, 403)
+        ):
+            tried_without_bal_id = True
+            _balance_id_cache["id"] = None
+            _balance_id_cache["t"] = 0.0
+            continue
+
+        # Official LZT transient lock error: repeat quickly with short backoff
+        if _is_retryable_buy_error(msg) and attempt < 5:
+            await asyncio.sleep(0.25 if attempt < 2 else 0.45)
+            continue
+        break
+
     if st >= 400 or d.get("errors"):
         msg = _err_msg(d, "Purchase failed on Server 2")
-        # IMPORTANT: check low panel balance FIRST because LZT returns HTTP 403 with raw HTML "Add credit" link!
         if _is_low_balance_msg(msg):
             live_txt = ""
             try:
@@ -539,29 +632,30 @@ async def buy_item(item_id, expected_lzt_price):
             except Exception:
                 pass
             await notify.alert_admins(
-                f"🚨 <b>Low Server 2 Panel Balance!</b>\n"
-                f"• <b>Item ID:</b> <code>{int(item_id)}</code>\n"
-                f"• <b>Item Price:</b> <code>{float(expected_lzt_price):g}</code>"
+                f"🚨 <b>Server 2 Purchase Balance Error!</b>\n"
+                f"• <b>Item ID:</b> <code>{iid}</code>\n"
+                f"• <b>Item Price:</b> <code>{price_val:g}</code>"
                 f"{live_txt}\n"
-                f"<i>Please top up your Server 2 panel wallet so orders go through.</i>",
+                f"• <b>API Msg:</b> <code>{msg[:180]}</code>\n"
+                f"<i>Check your Server 2 panel wallet / currency balance.</i>",
                 key="lsz:funds",
                 every=300,
             )
             return False, None, "This account is temporarily unavailable right now. Please try again in a few minutes or contact support."
         if st in (401, 403):
-            await notify.alert_admins(f"🚨 <b>Marketplace auth error (HTTP {st}):</b> <code>{msg}</code>", key="lsz:auth", every=600)
+            await notify.alert_admins(f"🚨 <b>Marketplace auth error (HTTP {st}):</b> <code>{msg[:180]}</code>", key="lsz:auth", every=600)
             return False, None, "This server is temporarily unavailable. Please try again shortly."
         return False, None, msg
 
-    item = d.get("item") if isinstance(d.get("item"), dict) else {}
+    item = d.get("item") if isinstance(d.get("item"), dict) else d
     phone, pw, raw = _extract_login_fields(item)
-    # Retry up to 3 times to pull real phone + 2FA login details directly from panel
+    # Fast login pull (short waits instead of 1.5s pauses)
     for attempt in range(3):
         if phone and (pw or not item.get("telegram_password")):
             break
         if attempt > 0:
-            await asyncio.sleep(1.5)
-        _, det = await request("GET", f"/{int(item_id)}", timeout=15)
+            await asyncio.sleep(0.35 if attempt == 1 else 0.55)
+        _, det = await request("GET", f"/{iid}", timeout=10)
         it2 = det.get("item") if isinstance(det.get("item"), dict) else (det if isinstance(det, dict) else {})
         if it2:
             p2, pw2, raw2 = _extract_login_fields(it2)
@@ -640,7 +734,7 @@ def _extract_otp_from_payload(d):
 
 
 async def get_login_code(item_id):
-    st, d = await request("GET", f"/{int(item_id)}/telegram-login-code", timeout=20)
+    st, d = await request("GET", f"/{int(item_id)}/telegram-login-code", timeout=12)
     if st in (404, 202):
         return "wait", "", "", "⏳ No login code found yet. Request OTP in Telegram app first."
     if st in (401, 403):
@@ -669,23 +763,31 @@ async def fetch_purchased_credentials(item_id):
     phone, pw, raw = _extract_login_fields(it)
     return bool(phone or pw or raw), phone, pw, raw
 
-async def get_item(item_id):
+async def get_item(item_id, use_cache=False):
+    iid = int(item_id)
+    if use_cache:
+        cached = _item_cache.get(iid)
+        if cached and (time.time() - cached[1] < 35):
+            return cached[0]
     _, _, custom_rate = await get_lsz_config()
     pct = await profit_pct("s2")
     extra_inr = await get_lsz_extra_inr()
     fx = await _fx_rates()
 
-    st, d = await request("GET", f"/{int(item_id)}", timeout=10)
+    st, d = await request("GET", f"/{iid}", timeout=8)
     if st == 200 and isinstance(d, dict):
         item = d.get("item") or d
         top_cur = str(d.get("currency") or "usd").lower()
         cc = _extract_country_code(item)
         custom_price = await get_country_price(cc)
         base_cost = _catalog_base_cost(cc)
-        return _normalize_item(
+        norm = _normalize_item(
             item, pct, custom_rate, fx,
             custom_price=custom_price, base_cost=base_cost, extra_inr=extra_inr, top_cur=top_cur
         )
+        if norm:
+            _item_cache[iid] = (norm, time.time())
+        return norm
     return None
 
 

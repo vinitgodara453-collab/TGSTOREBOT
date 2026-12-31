@@ -232,7 +232,7 @@ async def handle_buy(request):
     if item_id <= 0:
         return web.json_response({"ok": False, "error": "Invalid item"}, status=400)
 
-    it = await lzt.get_item(item_id)
+    it = await lzt.get_item(item_id, use_cache=True)
     if not it:
         return web.json_response({"ok": False, "error": "Account already sold. Please pick another!"}, status=404)
     price = float(it["my_price"])
@@ -243,7 +243,7 @@ async def handle_buy(request):
             "error": f"Insufficient balance. Need {fmt_curr(max(0, price - bal))} more.",
         }, status=402)
 
-    ok, res, err = await lzt.buy_item(it["item_id"], it["lzt_price"])
+    ok, res, err = await lzt.buy_item(it["item_id"], it["lzt_price"], it.get("currency", ""))
     if not ok:
         await refund(uid, price)
         return web.json_response({"ok": False, "error": _safe_err_text(err)}, status=400)

@@ -572,7 +572,7 @@ async def s2_item_preview(cq: CallbackQuery):
 async def _execute_lsz_buy(cq: CallbackQuery, candidates):
     uid = cq.from_user.id
     last_err = "Sold out"
-    for it in candidates[:2]:
+    for it in candidates[:3]:
         price = it["my_price"]
         if not await charge(uid, price):
             need = round(price - await get_balance(uid), 2)
@@ -581,7 +581,7 @@ async def _execute_lsz_buy(cq: CallbackQuery, candidates):
                 f"❌ <b>Insufficient Balance!</b>\n<i>Shortage: {fmt_curr(need)}</i>",
                 KB([B("+ Deposit UPI", "recharge", style="success")], [B("⬅️ Back to Server 2", "tg:s2:0", style="primary")]),
             )
-        ok, res, err = await lzt.buy_item(it["item_id"], it["lzt_price"])
+        ok, res, err = await lzt.buy_item(it["item_id"], it["lzt_price"], it.get("currency", ""))
         if not ok:
             await refund(uid, price)
             last_err = err
@@ -640,8 +640,8 @@ async def _execute_lsz_buy(cq: CallbackQuery, candidates):
 async def s2_quick_buy(cq: CallbackQuery):
     if not await gate(cq):
         return
-    if is_spamming(cq.from_user.id, "lszbuy", 5):
-        return await cq.answer("⏳ Purchase processing... Please wait 5s", show_alert=True)
+    if is_spamming(cq.from_user.id, "lszbuy", 2):
+        return await cq.answer("⏳ Purchase processing...", show_alert=True)
     cc = cq.data.split(":", 2)[2].upper()
     await cq.answer("🔄 Buying cheapest account...")
     await edit(cq, "<b>🔄 Processing Server 2 Purchase...</b>\n<i>Locking cheapest live account...</i>")
@@ -655,12 +655,12 @@ async def s2_quick_buy(cq: CallbackQuery):
 async def s2_confirm_buy(cq: CallbackQuery):
     if not await gate(cq):
         return
-    if is_spamming(cq.from_user.id, "lszbuy", 5):
-        return await cq.answer("⏳ Purchase processing... Please wait 5s", show_alert=True)
+    if is_spamming(cq.from_user.id, "lszbuy", 2):
+        return await cq.answer("⏳ Purchase processing...", show_alert=True)
     iid = int(cq.data.split(":", 2)[2])
-    await cq.answer("🔄 Buying account...")
-    await edit(cq, "<b>🔄 Processing Server 2 Purchase...</b>\n<i>Connecting to Server 2...</i>")
-    it = await lzt.get_item(iid)
+    await cq.answer("⚡ Buying instantly...")
+    await edit(cq, "<b>⚡ Processing Instant Purchase...</b>")
+    it = await lzt.get_item(iid, use_cache=True)
     if not it:
         return await edit(cq, "❌ <b>Account already sold. Pick another listing.</b>", KB([B("⬅️ Back", "tg:s2:0", style="primary")]))
     await _execute_lsz_buy(cq, [it])
@@ -669,8 +669,8 @@ async def s2_confirm_buy(cq: CallbackQuery):
 
 @router.callback_query(F.data.startswith("lsz:otp:"))
 async def get_lsz_otp(cq: CallbackQuery):
-    if is_spamming(cq.from_user.id, "lszotp", 3):
-        return await cq.answer("⏳ Checking OTP, wait 3s...", show_alert=True)
+    if is_spamming(cq.from_user.id, "lszotp", 1.5):
+        return await cq.answer("⏳ Checking OTP...", show_alert=True)
     oid_str = cq.data.split(":", 2)[2]
     try:
         oid = ObjectId(oid_str)
@@ -687,7 +687,7 @@ async def get_lsz_otp(cq: CallbackQuery):
         if status == "ok" or status == "fail":
             break
         if _att < 3:
-            await asyncio.sleep(3)
+            await asyncio.sleep(1.2 if _att == 0 else (1.5 if _att == 1 else 2.0))
     pw = pw_new or o.get("password") or ""
     twofa_txt = f"🔐 <b>2-Step Password:</b> <code>{esc(pw)}</code>" if pw else "🔓 <b>2-Step Verification:</b> None (Direct Login)"
     if status == "ok":
